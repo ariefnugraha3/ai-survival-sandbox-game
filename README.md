@@ -1,6 +1,6 @@
 # Scrap-Tech Ruin
 
-Survival sandbox first-person di dalam kota pabrik otomatis yang terus bergeser. Three.js untuk dunia 3D, Phaser 3 untuk HUD, semua aset dibuat lewat kode.
+Survival sandbox first-person di Jakarta Pusat. Sistem kota pintar mengunci pusat kota dengan tembok karantina, robotnya berpatroli, dan warga terakhir bertahan di Posko Monas. Three.js untuk dunia 3D, Phaser 3 untuk HUD, semua aset dibuat lewat kode.
 
 ## Menjalankan
 
@@ -10,6 +10,18 @@ npm run dev
 ```
 
 `npm run build` menghasilkan situs statis di `dist/`. Setiap push ke `main` di-deploy oleh Vercel memakai `vercel.json`.
+
+## Dunia
+
+Kota 3,2 x 3,2 km (skala 1:2,5) dengan jalan, rel, sungai, stasiun, dan 47 landmark yang mengikuti denah Jakarta Pusat. Datanya ada di `src/data/jakarta.js`, dalam koordinat denah aslinya:
+
+| Data | Isi |
+| --- | --- |
+| `roads` | `raya` 2 x 3 lajur dengan median, `jalan` 2 x 1 lajur, `gang` selebar satu truk |
+| `rails`, `stations`, `toll` | rel layang dan rel tanah, stasiun, tol layang |
+| `rivers`, `parks`, `zones`, `landmarks` | sungai, taman, kelurahan beserta jenis bangunannya, gedung penting |
+
+Rumah, ruko, dan gedung di antaranya diisi otomatis dan selalu sama. City Shift hanya memindahkan barikade, rongsokan, dan gas.
 
 ## Grafis
 
@@ -35,5 +47,6 @@ Di semua preset, kalau GPU mulai penuh MSAA diganti penghalus tepi yang lebih ri
 | F | senter |
 | R | isi ulang, atau putar bangunan |
 | Tab | inventaris dan crafting |
+| M | peta: sekitar, seluruh kota, tutup |
 | 1-0, scroll | quick slot |
 | Esc | jeda |

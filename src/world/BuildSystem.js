@@ -179,7 +179,7 @@ export class BuildSystem {
 
   problem(p) {
     const { world, player, loot } = this.g
-    if (!inBuildZone(p.gx, p.gz)) return 'Hanya bisa membangun di Sektor Fondasi'
+    if (!inBuildZone(p.gx, p.gz)) return 'Hanya bisa membangun di Posko Monas'
     const slot = slotOf(p.type)
     if (this.get(slot, p.gx, p.gz, p.level, p.side)) return 'Sudah terisi'
     if (p.type === 'generator' && this.generator) return 'Generator Utama hanya satu'

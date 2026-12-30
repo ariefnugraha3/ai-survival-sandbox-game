@@ -17,7 +17,7 @@ import { CityShift } from '../world/CityShift.js'
 import { Hazards } from '../world/Hazards.js'
 import { LootSystem } from '../world/LootSystem.js'
 import { World } from '../world/World.js'
-import { CENTER } from '../world/grid.js'
+import { CENTER_X, CENTER_Z } from '../world/grid.js'
 import { Daylight } from './Daylight.js'
 import { EventBus } from './EventBus.js'
 import { GameState } from './GameState.js'
@@ -32,7 +32,7 @@ const MAX_STEP = 0.05
 const AUTOSAVE = 25
 const LOST_ON_DEATH = 0.5
 const KEPT = new Set(['alat', 'pasif', 'senjata'])
-const FOG = { day: 0.0042, night: 0.0078, gas: 0.05 }
+const FOG = { day: 0.0026, night: 0.0052, gas: 0.05 }
 
 export class Game {
   constructor(canvas) {
@@ -162,8 +162,8 @@ export class Game {
     else this.renderer.render(this.scene, this.camera)
   }
 
-  toast(text, tone = 'info') {
-    this.bus.emit('toast', { text, tone })
+  toast(text, tone = 'info', life = 5.5) {
+    this.bus.emit('toast', { text, tone, life })
   }
 
   noise(x, z, radius, loud = false) {
@@ -195,7 +195,7 @@ export class Game {
     this.state.setFlashlight(false)
     this.inventory.load(save?.inventory)
     this.weapons.reset(save?.mags)
-    const p = save?.player ?? { x: CENTER, z: CENTER + 6, yaw: 0, y: 0 }
+    const p = save?.player ?? { x: CENTER_X, z: CENTER_Z + 6, yaw: 0, y: 0 }
     this.player.reset(p.x, p.z, p.yaw, p.y)
     if (!save) {
       this.inventory.add('water', 2)
@@ -222,7 +222,7 @@ export class Game {
       taken: [...this.loot.taken],
       bags: this.loot.bags.map(({ x, z, items }) => ({ x, z, items })),
       cycle: this.cycle.serialize(),
-      objective: this.objectives.step,
+      objective: this.objectives.serialize(),
     })
   }
 
@@ -250,7 +250,8 @@ export class Game {
   }
 
   key(code) {
-    if (code === 'Tab') {
+    if (code === 'KeyM' && this.mode === 'play') this.bus.emit('map_toggled')
+    else if (code === 'Tab') {
       if (this.mode === 'play') this.openInventory()
       else if (this.mode === 'inventory') this.play()
     } else if (code === 'Escape' && this.mode === 'inventory') this.play()
@@ -278,7 +279,7 @@ export class Game {
 
   respawn() {
     const gen = this.build.generator
-    const at = this.world.freeNear(gen ? gen.x + 3 : CENTER, gen ? gen.z + 3 : CENTER + 6, 6)
+    const at = this.world.freeNear(gen ? gen.x + 3 : CENTER_X, gen ? gen.z + 3 : CENTER_Z + 6, 6)
     this.player.reset(at.x, at.z, 0)
     for (const s of ['health', 'battery', 'oxygen']) this.state.set(s, 70)
     for (const s of ['hunger', 'thirst']) this.state.set(s, Math.max(45, this.state.get(s)))
@@ -337,7 +338,7 @@ export class Game {
     this.interaction.update(dt, this.input, active)
     this.weapons.update(dt, this.input, active)
     this.hazards.update(dt, this.time)
-    this.objectives.update()
+    this.objectives.update(dt)
     if (this.build.powered && Math.random() < dt * 0.5) this.noiseLevel = Math.max(this.noiseLevel, this.player.safe ? 30 : 0)
     this.noiseLevel = Math.max(0, this.noiseLevel - dt * 26)
     this.audio.music(dt, this.cycle.phase === 'wave')
@@ -353,7 +354,7 @@ export class Game {
     this.time += dt
     const a = this.time * 0.05
     const gen = this.build.generator
-    const [cx, cz] = [gen?.x ?? CENTER, gen?.z ?? CENTER]
+    const [cx, cz] = [gen?.x ?? CENTER_X, gen?.z ?? CENTER_Z]
     this.camera.position.set(cx + Math.sin(a) * 13, 4.6, cz + Math.cos(a) * 13)
     this.camera.lookAt(cx - Math.sin(a) * 30, 5.5, cz - Math.cos(a) * 30)
     this.camera.updateMatrixWorld()
@@ -386,7 +387,7 @@ export class Game {
     shared.uFogD.value = (fog + (FOG.gas - fog) * this.gas) * this.quality.fog
 
     // the eye adapts when stepping under a roof
-    const roofed = !menu && this.world.roofed(Math.floor(eye.x / 3), Math.floor(eye.z / 3)) && eye.y < 4
+    const roofed = !menu && eye.y < 4 && this.world.inside(eye.x, eye.z)
     this.shade += ((roofed ? 1.4 : 1) - this.shade) * Math.min(1, dt * 1.2)
     shared.uExposure.value = daylight.exposure * this.shade
 

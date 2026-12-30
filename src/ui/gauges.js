@@ -1,9 +1,11 @@
-import { CELL, SIZE, toCell } from '../world/grid.js'
+import { CELL, CENTER_X, CENTER_Z, SIZE, toCell } from '../world/grid.js'
+import { CityMap } from './CityMap.js'
 import { FONT } from './theme.js'
 
 const MAP_CELLS = 46
 const MAP_PX = 4
 const AMBER = '#ffa53a'
+const GROUND = { water: '#2c5672', road: '#7d8286', rail: '#5b4c40', park: '#3b4d31', path: '#6b665c', yard: '#464c4f' }
 
 const layer = (parent) => {
   const canvas = document.createElement('canvas')
@@ -73,6 +75,7 @@ export class Gauges {
     this.pain.style.cssText = 'position:absolute;inset:0;z-index:-1;pointer-events:none;visibility:hidden;background:radial-gradient(farthest-corner,rgba(150,10,0,0) 30%,rgba(170,14,4,.85))'
     parent.prepend(this.pain)
     this.marker = { t: 0, kind: 'hit' }
+    this.city = new CityMap(g, parent)
     g.bus.on('hit_marker', (kind) => (this.marker = { t: 0.18, kind }))
     g.bus.on('mode_changed', () => this.show())
   }
@@ -93,6 +96,7 @@ export class Gauges {
     this.timer.resize(S, dpr, W / 2 - 230 * S, 12 * S, 460 * S, 54 * S, 0)
     this.clock.resize(S, dpr, W - 322 * S, 12 * S, 300 * S, 66 * S, 1)
     this.ammo.resize(S, dpr, W - 322 * S, H - 84 * S, 300 * S, 70 * S, 1)
+    this.city.resize({ S, dpr, W, H })
     this.show()
   }
 
@@ -103,13 +107,21 @@ export class Gauges {
       for (let i = i0; i < i1; i++) {
         const [x, z] = [x0 + i, z0 + j]
         let tone = '#101417'
+        let open = false
         if (x >= 0 && z >= 0 && x < SIZE && z < SIZE) {
           const h = world.height(x, z)
           const [mx, mz] = [(x + 0.5) * CELL, (z + 0.5) * CELL]
-          tone = h === 0 ? (world.gasAt(mx, mz) ? '#33471f' : world.roofed(x, z) ? '#2b3034' : world.groundAt(mx, mz) < 0 ? '#6d7276' : '#3a4044') : h < 1.3 ? '#4a5156' : h < 5 ? '#23282c' : '#15191c'
+          tone = h >= 5 ? '#14181b' : h >= 1.3 ? '#22282c' : world.gasAt(mx, mz) ? '#4b5a22' : world.roofed(x, z) ? '#2b3034' : ''
+          open = !tone
         }
         ctx.fillStyle = tone
         ctx.fillRect(i * MAP_PX, j * MAP_PX, MAP_PX, MAP_PX)
+        if (!open) continue
+        // the ground gets four samples per cell
+        for (let k = 0; k < 4; k++) {
+          ctx.fillStyle = GROUND[world.surface((x + 0.25 + (k % 2) / 2) * CELL, (z + 0.25 + (k >> 1) / 2) * CELL)]
+          ctx.fillRect((i + (k % 2) / 2) * MAP_PX, (j + (k >> 1) / 2) * MAP_PX, MAP_PX / 2, MAP_PX / 2)
+        }
       }
     }
   }
@@ -185,15 +197,20 @@ export class Gauges {
     c.lineTo(-5 * S, 6 * S)
     c.lineTo(5 * S, 6 * S)
     c.fill()
-    const home = g.build.generator ?? { x: (SIZE * CELL) / 2, z: (SIZE * CELL) / 2 }
-    const [dx, dz] = [home.x - p.x, home.z - p.z]
-    const far = Math.hypot(dx, dz) * k
-    const a = Math.atan2(dz, dx) + yaw
-    const out = far > R - 6 * S
-    dot(c, Math.cos(a) * (out ? R - 5 * S : far), Math.sin(a) * (out ? R - 5 * S : far), 5 * S)
-    c.lineWidth = 1
-    c.fillStyle = c.strokeStyle = AMBER
-    out ? c.fill() : c.stroke()
+    const home = g.build.generator ?? { x: CENTER_X, z: CENTER_Z }
+    const guide = (to, color, r) => {
+      const [dx, dz] = [to.x - p.x, to.z - p.z]
+      const far = Math.hypot(dx, dz) * k
+      const a = Math.atan2(dz, dx) + yaw
+      const out = far > R - 6 * S
+      dot(c, Math.cos(a) * (out ? R - 5 * S : far), Math.sin(a) * (out ? R - 5 * S : far), r * S)
+      c.lineWidth = 1
+      c.fillStyle = c.strokeStyle = color
+      out ? c.fill() : c.stroke()
+    }
+    guide(home, AMBER, 5)
+    const goal = g.objectives.target
+    if (goal) guide(goal, '#7fe08a', 5.5)
 
     const w = 110 * S
     const level = g.noiseLevel / 100
@@ -257,6 +274,7 @@ export class Gauges {
     const { g } = this
     this.drawRadar()
     this.drawAim(dt)
+    this.city.update(dt)
     this.hurt(Math.max(g.player.pain ?? 0, g.state.get('health') < 25 ? 0.35 + Math.sin(g.time * 5) * 0.12 : 0))
   }
 }

@@ -1,16 +1,22 @@
 import * as THREE from 'three'
-import { DISTRICTS } from '../data/districts.js'
 import { LODS } from '../procedural/GeoBuilder.js'
 import { MAX_LAMPS, createFarMaterial, createGlowMaterial, createSolidMaterial, shared, toGeometry, toGlowGeometry } from '../procedural/materials.js'
-import { rayBox } from './collision.js'
-import { CELL, CHUNK, CHUNK_M, CURB, LEVEL_H, SIZE, WORLD, cellMid, onRoad, toCell, toChunk } from './grid.js'
+import { chunkKind, curbAt, medianAt, onPath, parkAt, railIndex, roadIndex, waterAt, zoneAt } from './city.js'
+import { away, rayBox } from './collision.js'
+import { CELL, CHUNK, CHUNK_M, CURB, LEVEL_H, SIZE, WORLD, cellMid, toCell, toChunk } from './grid.js'
 import { generateLayout } from './layout.js'
+import { paintGround } from './map.js'
 import { createRegion } from './region.js'
 
 export const FLY_HEIGHT = 4
-const BLOCK_FLY = 3.4
+const BLOCK_FLY = 2.6
+// the far city comes in tiles of this many chunks
+const TILE = 3
+const TILES = WORLD / TILE
+// how close the railing lets anyone come to the water
+const BANK = 0.42
 // chunks around the player whose layout is worked out in advance
-const AHEAD = 5
+const AHEAD = 4
 
 export const EDGE_WEST = 0
 export const EDGE_NORTH = 1
@@ -40,6 +46,7 @@ export class World {
     this.glow = createGlowMaterial()
     this.farMaterials = [createFarMaterial(), createGlowMaterial()]
     this.farGroup = []
+    this.busy = new Uint8Array(TILES * TILES)
     this.stripes = []
     this.shine = []
     this.shadow = null
@@ -48,41 +55,40 @@ export class World {
     this.heights = new Float32Array(SIZE * SIZE)
     this.roofs = new Uint8Array(SIZE * SIZE)
     this.navs = new Uint8Array(SIZE * SIZE)
+    this.links = new Uint8Array(SIZE * SIZE)
     this.dynamic = new Map()
     this.edges = new Map()
     this.blocked = new Map()
     this.ready = []
     this.pending = new Map()
     this.onLayout = null
-    this.pool = Array.from({ length: 256 }, () => ({}))
     this.found = []
+    this.round = 0
+    this.wantFar = true
+    shared.uCity.value = new THREE.CanvasTexture(paintGround(quality.texture > 256 ? 2048 : 1024))
+    shared.uCity.value.colorSpace = THREE.SRGBColorSpace
+    shared.uCity.value.flipY = false
+    shared.uCity.value.anisotropy = quality.anisotropy
     this.worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' })
-    this.worker.onmessage = ({ data }) => (data.far ? this.installFar(data) : this.ready.push(data))
-    this.rest()
+    this.worker.onmessage = ({ data }) => {
+      if (data.far) this.installFar(data)
+      else if (!data.scout) this.ready.push(data)
+      else if (data.seed === this.region.seed && data.epoch === this.region.epoch) for (const L of data.found) if (!this.layouts[L.cz * WORLD + L.cx]) this.adopt(L)
+    }
   }
 
-  // lays out the neighbourhood while the browser idles, before a robot or the player gets there
-  rest() {
-    const idle = window.requestIdleCallback ?? ((fn) => setTimeout(() => fn({ timeRemaining: () => 5 }), 200))
-    idle((left) => {
-      while (this.center !== null && left.timeRemaining() > 4 && this.explore());
-      setTimeout(() => this.rest(), 60)
-    })
-  }
-
-  explore() {
-    const [cx, cz] = [this.center % WORLD, (this.center / WORLD) | 0]
-    for (let r = 0; r <= AHEAD; r++) {
-      for (let j = -r; j <= r; j++) {
-        for (let i = -r; i <= r; i += Math.abs(j) === r ? 1 : 2 * r) {
-          const [x, z] = [cx + i, cz + j]
-          if (x < 0 || z < 0 || x >= WORLD || z >= WORLD || this.layouts[z * WORLD + x]) continue
-          this.layout(x, z)
-          return true
-        }
+  // the worker lays out the neighbourhood before a robot or the player gets there
+  scout(cx, cz) {
+    const list = []
+    for (let j = -AHEAD; j <= AHEAD; j++) {
+      for (let i = -AHEAD; i <= AHEAD; i++) {
+        const [x, z] = [cx + i, cz + j]
+        if (chunkKind(x, z) && !this.layouts[z * WORLD + x]) list.push([Math.max(Math.abs(i), Math.abs(j)), z * WORLD + x])
       }
     }
-    return false
+    list.sort((a, b) => a[0] - b[0])
+    const { seed, epoch } = this.region
+    for (let k = 0; k < list.length; k += 3) this.worker.postMessage({ seed, epoch, scout: list.slice(k, k + 3).map((l) => l[1]) })
   }
 
   // buildings survive a shift, everything generated does not
@@ -92,7 +98,6 @@ export class World {
     this.pending.clear()
     this.ready.length = 0
     this.center = null
-    this.wantFar = true
     this.shineAt = null
   }
 
@@ -106,20 +111,26 @@ export class World {
     if (cx < 0 || cz < 0 || cx >= WORLD || cz >= WORLD) return null
     const id = cz * WORLD + cx
     if (this.layouts[id]) return this.layouts[id]
-    const L = generateLayout(this.region, cx, cz)
-    this.layouts[id] = L
+    return this.adopt(generateLayout(this.region, cx, cz))
+  }
+
+  adopt(L) {
+    this.layouts[L.cz * WORLD + L.cx] = L
+    const [ox, oz] = [L.cx * CHUNK, L.cz * CHUNK]
     for (let z = 0; z < CHUNK; z++) {
       for (let x = 0; x < CHUNK; x++) {
-        const i = (cz * CHUNK + z) * SIZE + cx * CHUNK + x
+        const i = (oz + z) * SIZE + ox + x
         this.heights[i] = L.h[z * CHUNK + x]
         this.roofs[i] = L.roof[z * CHUNK + x]
         this.navs[i] = L.nav[z * CHUNK + x]
+        this.links[i] = L.links[z * CHUNK + x]
       }
     }
-    L.cells = new Map()
+    L.cells = new Array(CHUNK * CHUNK)
     for (const b of L.boxes) {
-      const w = { x0: b.x0 + cx * CHUNK_M, x1: b.x1 + cx * CHUNK_M, y0: b.y0, y1: b.y1, z0: b.z0 + cz * CHUNK_M, z1: b.z1 + cz * CHUNK_M }
-      this.eachCell(w, (i) => (L.cells.has(i) ? L.cells.get(i).push(w) : L.cells.set(i, [w])))
+      const [x0, z0] = [Math.max(0, toCell(b.x0) - ox), Math.max(0, toCell(b.z0) - oz)]
+      const [x1, z1] = [Math.min(CHUNK - 1, toCell(b.x1) - ox), Math.min(CHUNK - 1, toCell(b.z1) - oz)]
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) (L.cells[z * CHUNK + x] ??= []).push(b)
     }
     return L
   }
@@ -138,11 +149,37 @@ export class World {
     return this.height(gx, gz) < 99 && this.roofs[gz * SIZE + gx] === 1
   }
 
+  // the exact rooms, the grid only knows them roughly
+  inside(x, z) {
+    return !!this.layout(toChunk(x), toChunk(z))?.rooms.some((r) => away(r, x, z) === 0)
+  }
+
   // the drawn ground: carriageways lie a curb lower, physics stays flat
   groundAt(x, z) {
-    const [cx, cz] = [toChunk(x), toChunk(z)]
-    const L = this.layout(cx, cz)
-    return L && onRoad(L, x - cx * CHUNK_M, z - cz * CHUNK_M) ? -CURB : 0
+    if (curbAt(x, z) >= 0) return 0
+    roadIndex.dist(x, z)
+    const { hit, s, off } = roadIndex
+    return hit && Math.abs(off) < hit.median && medianAt(hit, s) ? 0 : -CURB
+  }
+
+  // what the radar draws
+  surface(x, z) {
+    if (waterAt(x, z) < 0) return 'water'
+    if (this.groundAt(x, z) < 0) return 'road'
+    if (railIndex.dist(x, z) < 0) return 'rail'
+    return onPath(x, z) < 0 ? 'path' : parkAt(x, z) ? 'park' : 'yard'
+  }
+
+  // nobody climbs the railing of a river
+  keepDry(p) {
+    const d = waterAt(p.x, p.z)
+    if (d >= BANK) return
+    const e = 0.2
+    const [gx, gz] = [waterAt(p.x + e, p.z) - waterAt(p.x - e, p.z), waterAt(p.x, p.z + e) - waterAt(p.x, p.z - e)]
+    const len = Math.hypot(gx, gz)
+    if (len < 1e-4) return
+    p.x += (gx / len) * (BANK - d)
+    p.z += (gz / len) * (BANK - d)
   }
 
   district(x, z) {
@@ -186,7 +223,7 @@ export class World {
       }
     }
     // see the instance colour in the solid shader
-    if (y < 4 && this.roofed(toCell(x), toCell(z))) out.x += 16
+    if (y < 4 && this.inside(x, z)) out.x += 16
     return out
   }
 
@@ -200,7 +237,7 @@ export class World {
       for (let j = cz - 1; j <= cz + 1; j++) {
         for (let i = cx - 1; i <= cx + 1; i++) {
           for (const l of this.layout(i, j)?.lamps ?? []) {
-            if (l.kind !== 'pole' && l.kind !== 'wall') continue
+            if (l.kind !== 'pole' && l.kind !== 'twin') continue
             const [x, z] = [l.x + i * CHUNK_M, l.z + j * CHUNK_M]
             this.shine.push({ x, y: l.y, z, c: l.c, d: Math.hypot(x - eye.x, z - eye.z) })
           }
@@ -254,41 +291,46 @@ export class World {
   open(gx, gz, fly) {
     const h = this.height(gx, gz)
     if (fly) return h < BLOCK_FLY && !this.roofs[gz * SIZE + gx]
-    return h === 0 && !this.navs[gz * SIZE + gx] && !this.blocked.has(gz * SIZE + gx)
+    return h < 99 && !this.navs[gz * SIZE + gx] && !this.blocked.has(gz * SIZE + gx)
   }
 
   // cost of a straight step to a neighbour cell, 0 when impossible
   stepCost(ax, az, bx, bz, fly) {
+    // nobody plans a way through streets that are still unknown
+    if (!this.layouts[((bz / CHUNK) | 0) * WORLD + ((bx / CHUNK) | 0)]) return 0
     if (!this.open(bx, bz, fly)) return 0
+    // walls thinner than a cell belong to the cell east or south of them
+    if (!fly && this.links[Math.max(az, bz) * SIZE + Math.max(ax, bx)] & (ax !== bx ? 1 : 2)) return 0
     const e = this.edges.size ? this.edgeBetween(ax, az, bx, bz) : null
     if (!e) return 1
     return fly ? (e.fly ? 0 : 1) : e.ground ? 0 : e.cost ?? 1
   }
 
+  // each box once per round, no matter how many cells it covers
   boxesIn(gx, gz, out) {
     if (gx < 0 || gz < 0 || gx >= SIZE || gz >= SIZE) return
-    const h = this.height(gx, gz)
-    const i = gz * SIZE + gx
-    if (h > 0) {
-      const b = this.pool[this.used++ % 256]
-      b.x0 = gx * CELL
-      b.x1 = b.x0 + CELL
-      b.z0 = gz * CELL
-      b.z1 = b.z0 + CELL
-      b.y0 = 0
-      b.y1 = h
-      b.owner = undefined
+    this.height(gx, gz)
+    const { round } = this
+    const fixed = this.layouts[((gz / CHUNK) | 0) * WORLD + ((gx / CHUNK) | 0)].cells?.[(gz % CHUNK) * CHUNK + (gx % CHUNK)]
+    if (fixed) {
+      for (const b of fixed) {
+        if (b.seen === round) continue
+        b.seen = round
+        out.push(b)
+      }
+    }
+    const moving = this.dynamic.size && this.dynamic.get(gz * SIZE + gx)
+    if (!moving) return
+    for (const b of moving) {
+      if (b.seen === round) continue
+      b.seen = round
       out.push(b)
     }
-    const fixed = this.layouts[((gz / CHUNK) | 0) * WORLD + ((gx / CHUNK) | 0)].cells.get(i)
-    if (fixed) for (const b of fixed) out.push(b)
-    const moving = this.dynamic.get(i)
-    if (moving) for (const b of moving) out.push(b)
   }
 
   query(x, z, r) {
     this.found.length = 0
-    this.used = 0
+    this.round++
     for (let gz = toCell(z - r); gz <= toCell(z + r); gz++) for (let gx = toCell(x - r); gx <= toCell(x + r); gx++) this.boxesIn(gx, gz, this.found)
     return this.found
   }
@@ -312,9 +354,9 @@ export class World {
     let tz = ((d.z > 0 ? (gz + 1) * CELL - o.z : o.z - gz * CELL) / CELL) * dz
     let t = 0
     const list = []
+    this.round++
     while (t <= best) {
       list.length = 0
-      this.used = 0
       this.boxesIn(gx, gz, list)
       for (const b of list) {
         const hit = rayBox(o, d, b)
@@ -372,8 +414,9 @@ export class World {
       this.center = cz * WORLD + cx
       const want = []
       const { radius, simple } = this.quality
-      for (let j = -radius; j <= radius; j++) for (let i = -radius; i <= radius; i++) if (this.layout(cx + i, cz + j)) want.push([i * i + j * j, cx + i, cz + j])
+      for (let j = -radius; j <= radius; j++) for (let i = -radius; i <= radius; i++) if (chunkKind(cx + i, cz + j)) want.push([i * i + j * j, cx + i, cz + j])
       want.sort((a, b) => a[0] - b[0])
+      this.scout(cx, cz)
       const { seed, epoch } = this.region
       for (const [, x1, z1] of want) {
         const id = z1 * WORLD + x1
@@ -408,7 +451,9 @@ export class World {
     if (this.pending.get(id) === data.simple) this.pending.delete(id)
     this.drop(id)
     const geometry = toGeometry(data.solid)
-    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(CHUNK_M / 2, data.top / 2, CHUNK_M / 2), Math.hypot(CHUNK_M * 0.72, data.top / 2))
+    // houses reach over the border of their chunk
+    const [x0, y0, z0, x1, y1, z1] = data.box
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 2)
     const mesh = new THREE.Mesh(geometry, this.material)
     const group = [mesh]
     if (data.glow.idx.length) {
@@ -445,23 +490,37 @@ export class World {
     }
     const [solid, glow] = this.farGroup
     if (!solid) return
-    // neighbouring chunks lie next to each other in the index and are drawn in one go
-    const { stripes, tops } = this
+    // neighbouring tiles lie next to each other in the index and are drawn in one go
+    const { stripes, boxes, tileBoxes, busy } = this
     const { reach } = this.quality
     stripes.length = 0
-    for (let cz = 0; cz < WORLD; cz++) {
-      let open = null
-      for (let cx = 0; cx < WORLD; cx++) {
-        const id = cz * WORLD + cx
-        const [x, z] = [cx * CHUNK_M, cz * CHUNK_M]
-        const d = Math.hypot(x + CHUNK_M / 2 - eye.x, z + CHUNK_M / 2 - eye.z)
-        if (d > reach || this.chunks.has(id) || !view.seesBox(x - 0.5, -1, z - 0.5, x + CHUNK_M + 0.5, tops[id], z + CHUNK_M + 0.5)) {
-          open = null
+    busy.fill(0)
+    for (const c of this.chunks.values()) busy[((c.cz / TILE) | 0) * TILES + ((c.cx / TILE) | 0)] = 1
+    const size = TILE * CHUNK_M
+    const [tx0, tx1] = [Math.max(0, Math.floor((eye.x - reach) / size)), Math.min(TILES - 1, Math.floor((eye.x + reach) / size))]
+    const [tz0, tz1] = [Math.max(0, Math.floor((eye.z - reach) / size)), Math.min(TILES - 1, Math.floor((eye.z + reach) / size))]
+    const sees = (list, i) => view.seesBox(list[i * 5], -1, list[i * 5 + 1], list[i * 5 + 2], list[i * 5 + 4], list[i * 5 + 3])
+    let open = null
+    const take = (from, to, d) => {
+      if (open?.to === from) {
+        open.to = to
+        open.d = Math.min(open.d, d)
+      } else stripes.push((open = { from, to, d }))
+    }
+    for (let tz = tz0; tz <= tz1; tz++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const t = tz * TILES + tx
+        const d = Math.hypot((tx + 0.5) * size - eye.x, (tz + 0.5) * size - eye.z)
+        if (d > reach || !sees(tileBoxes, t)) continue
+        const first = t * TILE * TILE
+        if (!busy[t]) {
+          take(first, first + TILE * TILE, d)
           continue
         }
-        if (open) open.to = id + 1
-        else stripes.push((open = { from: id, to: id + 1, d }))
-        open.d = Math.min(open.d, d)
+        for (let k = 0; k < TILE * TILE; k++) {
+          const id = (tz * TILE + ((k / TILE) | 0)) * WORLD + tx * TILE + (k % TILE)
+          if (!this.chunks.has(id) && sees(boxes, first + k)) take(first + k, first + k + 1, d)
+        }
       }
     }
     // near ones first, they hide what lies behind
@@ -474,25 +533,28 @@ export class World {
     if (shared.uBake.value < 0.01) glow.visible = false
   }
 
+  // the streets never change, so this happens once
   installFar(data) {
-    if (data.seed !== this.region.seed || data.epoch !== this.region.epoch) return
-    for (const m of this.farGroup) {
-      this.scene.remove(m)
-      m.geometry.dispose()
-    }
-    this.farGroup = [toGeometry(data.solid), toGlowGeometry(data.glow)].map((geometry, i) => {
-      const m = new THREE.Mesh(geometry, this.farMaterials[i])
+    this.farGroup = [toGeometry(data.solid), toGlowGeometry(data.glow), toGeometry(data.lines)].map((geometry, i) => {
+      const m = new THREE.Mesh(geometry, this.farMaterials[i % 2])
       m.frustumCulled = false
       m.matrixAutoUpdate = false
-      m.renderOrder = i ? 4 : 1
+      m.renderOrder = i === 1 ? 4 : 1
+      this.scene.add(m)
+      if (i === 2) return m
       m.visible = false
       m.starts = data.starts[i]
       m.runs = []
       drawRuns(m)
-      this.scene.add(m)
       return m
     })
-    this.tops = data.tops
+    this.boxes = data.boxes
+    this.tileBoxes = new Float32Array(TILES * TILES * 5)
+    for (let t = 0; t < TILES * TILES; t++) {
+      const out = [Infinity, Infinity, -Infinity, -Infinity, 0]
+      for (let k = 0; k < TILE * TILE; k++) for (let c = 0; c < 5; c++) out[c] = Math[c < 2 ? 'min' : 'max'](out[c], data.boxes[(t * TILE * TILE + k) * 5 + c])
+      this.tileBoxes.set(out, t * 5)
+    }
   }
 
   drop(id) {
@@ -510,8 +572,11 @@ export class World {
     return this.pending.size
   }
 
+  // the street underfoot and the part of town
   name(x, z) {
-    return DISTRICTS[this.district(x, z)].name
+    const area = zoneAt(x, z).name
+    const street = roadIndex.dist(x, z, true) < 0.5 ? roadIndex.hit.name : null
+    return street && street !== area ? `${street}, ${area}` : area
   }
 }
 

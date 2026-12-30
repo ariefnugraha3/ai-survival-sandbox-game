@@ -1,4 +1,4 @@
-const SAVE = 'scraptech.save.v1'
+const SAVE = 'scraptech.save.v2'
 const SETTINGS = 'scraptech.settings.v1'
 
 const read = (key) => {

@@ -2,13 +2,18 @@ export const TEX = {
   PANEL: 0, FLOOR: 1, CONCRETE: 2, RUST: 3, HAZARD: 4, PIPE: 5, TECH: 6,
   CONTAINER: 7, GRATE: 8, PLATE: 9, RUBBER: 10, SCREEN: 11,
   ASPHALT: 12, SIDEWALK: 13, ROOF: 14, DIRT: 15, PAINT: 16, WOOD: 17, SIGN: 18, BOARD: 19,
-  // from here on the tint skips grey trim and glass sits in the alpha channel
-  BRICK: 20, GRAFFITI: 21, TENEMENT: 22, STONE: 23, OFFICE: 24, FACTORY: 25, SHOP: 26,
+  TILES: 20, ZINC: 21, GRASS: 22, LEAF: 23, MARBLE: 24, BALLAST: 25, PAVING: 26, ROUTE: 27, NAME: 28,
+  // from here on the tint only reaches coloured plaster and glass sits in the alpha channel
+  PLASTER: 29, MURAL: 30, RUKO: 31, COLONIAL: 32, OFFICE: 33, GRID: 34, HOUSE: 35, SHOP: 36,
 }
-export const TEX_COUNT = 27
-export const FACADE = TEX.BRICK
+export const TEX_COUNT = 37
+export const FACADE = TEX.PLASTER
 export const SIGNS = [2, 8]
 export const BOARDS = [2, 4]
+export const ROUTES = [2, 4]
+export const NAMES = [2, 16]
+// order of the official boards in the texture
+export const NAME_LIST = ['POSKO MONAS', 'STASIUN GAMBIR', 'STASIUN PASAR SENEN', 'STASIUN TANAH ABANG', 'STASIUN PALMERAH', 'PASAR SENEN', 'PASAR TANAH ABANG', 'PASAR BARU', 'PASAR PALMERAH', 'PLAZA ATRIUM', 'PLAZA INDONESIA', 'ITC ROXY MAS', 'MAL MANGGA DUA', 'PLAZA SENAYAN', 'BIOSKOP METROPOLE', 'HOTEL INDONESIA', 'HOTEL MENTENG', 'HOTEL BONJOL', 'HOTEL SUDIRMAN', 'RUMAH SAKIT', 'KANTOR WALI KOTA', 'KANTOR KECAMATAN', 'KANTOR KELURAHAN', 'BALAI KOTA', 'MUSEUM NASIONAL', 'SARINAH', 'HALTE BUS KOTA', 'DIRGAHAYU RI KE-81', 'SELAMAT DATANG', 'GUDANG', 'GELORA BUNG KARNO', 'GEDUNG DPR/MPR']
 export const LIGHT_RANGE = 4
 
 // l layer, c tint, e emissive, g gloss, k metres per texture tile
@@ -136,6 +141,60 @@ export class GeoBuilder {
     })
     for (let i = 2; i < points.length; i++) flip ? this.idx.push(base, base + i, base + i - 1) : this.idx.push(base, base + i - 1, base + i)
     this.mark([0, 1, 2].map((c) => Math.max(...points.map((p) => p[c])) - Math.min(...points.map((p) => p[c]))).sort((a, b) => b - a)[1])
+  }
+
+  // tilted face whose first edge is the eave, so tiles and sheets run down the slope
+  slope(points, s) {
+    const [p, q] = points
+    const r = points[points.length - 1]
+    const unit = (v) => {
+      const l = Math.hypot(...v) || 1
+      return v.map((k) => k / l)
+    }
+    const cross = (a, c) => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]]
+    const u = unit([q[0] - p[0], q[1] - p[1], q[2] - p[2]])
+    const n = unit(cross(u, [r[0] - p[0], r[1] - p[1], r[2] - p[2]]))
+    const v = cross(n, u)
+    const base = this.count
+    for (const o of points) {
+      const d = [o[0] - p[0], o[1] - p[1], o[2] - p[2]]
+      this.vert(o[0], o[1], o[2], n[0], n[1], n[2], (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / s.k, (d[0] * v[0] + d[1] * v[1] + d[2] * v[2]) / s.kv, s)
+    }
+    for (let i = 2; i < points.length; i++) this.idx.push(base, base + i - 1, base + i)
+    this.mark(1)
+  }
+
+  // thin sheet seen from both sides
+  sheet(points, s) {
+    this.poly(points, s)
+    this.poly([...points].reverse(), s)
+  }
+
+  // lumpy ball for crowns, rough shifts its corners
+  blob(x, y, z, r, h, s, rng, rough = 0.2, sides = 7, rows = 4) {
+    const base = this.count
+    const n = this.simple ? Math.max(5, sides - 2) : sides
+    const m = this.simple ? Math.max(3, rows - 1) : rows
+    for (let j = 0; j <= m; j++) {
+      const a = (j / m) * Math.PI
+      const [ring, up] = [Math.sin(a), Math.cos(a)]
+      const first = 1 + (rng.next() - 0.5) * rough * 2
+      for (let i = 0; i <= n; i++) {
+        const t = ((i + (j % 2) / 2) / n) * Math.PI * 2
+        const k = i === n || i === 0 ? first : 1 + (rng.next() - 0.5) * rough * 2
+        const [dx, dz] = [Math.cos(t) * ring, Math.sin(t) * ring]
+        this.vert(x + dx * r * k, y + up * h * k, z + dz * r * k, dx, up * 0.8 + 0.2, dz, (i / n) * Math.max(1, Math.round((r * 5) / s.k)), ((j / m) * h * 2.4) / s.kv, s)
+      }
+    }
+    for (let j = 0; j < m; j++) {
+      for (let i = 0; i < n; i++) {
+        const p = base + j * (n + 1) + i
+        const q = p + n + 1
+        if (j) this.idx.push(p, p + 1, q)
+        if (j < m - 1) this.idx.push(p + 1, q + 1, q)
+      }
+    }
+    this.mark(r)
   }
 
   // centred box with chamfered edges, the small bevels are what catches the light

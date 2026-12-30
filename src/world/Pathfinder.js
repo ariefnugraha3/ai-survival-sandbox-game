@@ -4,12 +4,15 @@ const N = SIZE * SIZE
 const cost = new Float32Array(N)
 const from = new Int32Array(N)
 const stamp = new Uint32Array(N)
-const heapNode = new Int32Array(N)
-const heapKey = new Float32Array(N)
+// eight entries for every node that may be opened
+const HEAP = 1 << 17
+const heapNode = new Int32Array(HEAP)
+const heapKey = new Float32Array(HEAP)
 let run = 0
 let size = 0
 
 function push(node, key) {
+  if (size === HEAP) return
   let i = size++
   while (i > 0) {
     const up = (i - 1) >> 1

@@ -94,7 +94,7 @@ export class MenuScene extends Scene {
     const x = 70 * S
     const y = H / 2 - 190 * S
     this.put(label(this, x, y, 'SCRAP-TECH RUIN', 68 * S, C.text, { fontStyle: 'bold' }))
-    this.put(label(this, x + 3 * S, y + 78 * S, 'Bertahan hidup di dalam kota pabrik yang bergeser', 18 * S, C.amberText))
+    this.put(label(this, x + 3 * S, y + 78 * S, 'Jakarta Pusat dikunci sistemnya sendiri. Bertahanlah dari Posko Monas', 18 * S, C.amberText))
     const saved = SaveLoad.load()
     const [w, h, gap] = [330 * S, 48 * S, 10 * S]
     let at = y + 126 * S
@@ -106,7 +106,7 @@ export class MenuScene extends Scene {
     if (saved && this.confirmNew) row('Yakin? Simpanan lama akan dihapus', () => g.play(true), { active: true, size: h * 0.36 })
     else row('Permainan baru', saved ? this.again(() => (this.confirmNew = true)) : () => g.play(true), { active: !saved })
     this.settings(x, at + 12 * S, w, 36 * S, 7 * S)
-    this.put(label(this, x, H - 36 * S, 'WASD gerak   Shift lari   Spasi lompat   E bongkar   F senter   R isi ulang/putar   Tab inventaris   1-0 slot   Esc jeda', 14 * S, C.dim))
+    this.put(label(this, x, H - 36 * S, 'WASD gerak   Shift lari   Spasi lompat   E bongkar   F senter   R isi ulang/putar   Tab inventaris   M peta   1-0 slot   Esc jeda', 14 * S, C.dim))
   }
 
   pause() {
@@ -118,7 +118,7 @@ export class MenuScene extends Scene {
     this.put(button(this, x, y, w, h, 'Lanjut main', () => g.play(), { active: true }))
     this.put(button(this, x, y + 58 * S, w, h, 'Simpan & keluar ke menu', () => g.quitToMenu()))
     this.settings(x, y + 130 * S, w, 38 * S, 8 * S)
-    this.put(label(this, W / 2, H - 36 * S, 'WASD gerak   Shift lari   E bongkar   F senter   R isi ulang/putar   Tab inventaris   1-0 slot', 14 * S, C.dim).setOrigin(0.5))
+    this.put(label(this, W / 2, H - 36 * S, 'WASD gerak   Shift lari   E bongkar   F senter   R isi ulang/putar   Tab inventaris   M peta   1-0 slot', 14 * S, C.dim).setOrigin(0.5))
   }
 
   death() {

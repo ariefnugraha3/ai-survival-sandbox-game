@@ -7,7 +7,7 @@ const PRESETS = {
   kentang: { radius: 1, texture: 256, detail: false, post: false, points: 1, lamps: 0, taps: 0, shadow: 512, shadowEvery: 0, anisotropy: 1, particles: 120, dust: 0, hudFps: 20, pixels: [0.2, 0.42], simple: true, blur: 2, props: 45, reach: 240, fog: 1.7, sunStep: 0.066, samples: 0, shafts: false },
   rendah: { radius: 1, texture: 256, detail: false, post: false, points: 2, lamps: 0, taps: 1, shadow: 1024, shadowEvery: 0, anisotropy: 2, particles: 200, dust: 110, hudFps: 24, pixels: [0.26, 0.68], simple: true, blur: 1.6, props: 65, reach: 340, fog: 1.25, sunStep: 0.044, samples: 0, shafts: false },
   sedang: { radius: 2, texture: 512, detail: true, post: true, points: 4, lamps: 4, taps: 4, shadow: 2048, shadowEvery: 3, anisotropy: 4, particles: 380, dust: 240, hudFps: 30, pixels: [0.45, 1.3], simple: false, blur: 1.1, props: 110, reach: 520, fog: 1, sunStep: 0.022, samples: 0, shafts: false },
-  tinggi: { radius: 3, texture: 512, detail: true, post: true, points: 6, lamps: 8, taps: 9, shadow: 3072, shadowEvery: 1, anisotropy: 8, particles: 640, dust: 420, hudFps: 40, pixels: [0.6, 3.7], simple: false, blur: 1, props: 220, reach: 2000, fog: 0.85, sunStep: 0.022, samples: 4, shafts: true },
+  tinggi: { radius: 3, texture: 512, detail: true, post: true, points: 6, lamps: 8, taps: 9, shadow: 3072, shadowEvery: 1, anisotropy: 8, particles: 640, dust: 420, hudFps: 40, pixels: [0.6, 3.7], simple: false, blur: 1, props: 220, reach: 850, fog: 1, sunStep: 0.022, samples: 4, shafts: true },
 }
 const TIERS = Object.keys(PRESETS)
 

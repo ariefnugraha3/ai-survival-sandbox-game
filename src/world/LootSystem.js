@@ -3,6 +3,7 @@ import { ITEMS } from '../data/items.js'
 import { LOOT } from '../data/loot.js'
 import { InstancePool } from '../procedural/InstancePool.js'
 import { lootModels } from '../procedural/models.js'
+import { turned } from './collision.js'
 import { CHUNK_M, WORLD, toCell } from './grid.js'
 
 const light = new THREE.Vector3()
@@ -58,18 +59,23 @@ export class LootSystem {
     const { size } = LOOT[o.t]
     o.y = this.g.build?.floorAt(o.x, o.z) || this.g.world.groundAt(o.x, o.z)
     if (size) {
-      const turned = Math.abs(Math.sin(o.yaw)) > 0.7
-      const [w, h, d] = [turned ? size[2] : size[0], size[1], turned ? size[0] : size[2]]
-      o.box = { x0: o.x - w, x1: o.x + w, y0: 0, y1: h, z0: o.z - d, z1: o.z + d, owner: { loot: o } }
+      o.box = turned(o.x, o.z, o.yaw, size[0], size[2], 0, size[1], { owner: { loot: o } })
       this.g.world.addBox(o.box)
     }
-    if (o.t === 'steeldoor') this.g.world.setBlocked(toCell(o.x), toCell(o.z), true)
+    this.shut(o, true)
     this.active.set(o.key, o)
   }
 
   detach(o) {
     if (o.box) this.g.world.removeBox(o.box)
-    if (o.t === 'steeldoor') this.g.world.setBlocked(toCell(o.x), toCell(o.z), false)
+    this.shut(o, false)
+  }
+
+  // robots stay out of the doorway of a locked shop
+  shut(o, on) {
+    if (o.t !== 'steeldoor') return
+    const [s, c] = [Math.sin(o.yaw), Math.cos(o.yaw)]
+    for (const a of [-1.3, 0, 1.3]) for (const d of [0, -1.6]) this.g.world.setBlocked(toCell(o.x + a * c + d * s), toCell(o.z - a * s + d * c), on)
   }
 
   dropBag(x, z, items) {

@@ -1,65 +1,56 @@
 import { createRng, hash, hash01 } from '../core/rng.js'
-import { HOME, WORLD, isHome } from './grid.js'
+import { along, eachChunk, medianAt, nodeCount, pieces, place, railIndex, riverIndex, stations, clash, tollIndex, zoneOfChunk } from './city.js'
+import { WORLD, isHome, toChunk } from './grid.js'
 
-export const EDGE = { CLOSED: 0, GATE: 1, OPEN: 2 }
-const TAU = Math.PI * 2
+const none = []
 
-// a spanning tree over every chunk keeps the whole map reachable after each city shift
+// what a city shift changes: the streets stay, the barricades on them move.
+// a spanning tree over all junctions keeps every street reachable
 export function createRegion(seed, epoch) {
-  const id = (x, z) => z * WORLD + x
-  const westEdges = new Uint8Array(WORLD * WORLD)
-  const northEdges = new Uint8Array(WORLD * WORLD)
-  const parent = Int32Array.from({ length: WORLD * WORLD }, (_, i) => i)
+  const parent = Int32Array.from({ length: nodeCount }, (_, i) => i)
   const find = (i) => {
     while (parent[i] !== i) i = parent[i] = parent[parent[i]]
     return i
   }
-  const join = (a, b) => {
-    a = find(a)
-    b = find(b)
-    if (a === b) return false
-    parent[a] = b
-    return true
-  }
-
   const rng = createRng(hash(seed, epoch, 77))
-  const rest = []
-  const place = (north, x, z, type) => ((north ? northEdges : westEdges)[id(x, z)] = type)
-
-  for (let z = 0; z < WORLD; z++) {
-    for (let x = 0; x < WORLD; x++) {
-      for (const north of [false, true]) {
-        const ox = north ? x : x - 1
-        const oz = north ? z - 1 : z
-        if (ox < 0 || oz < 0) continue
-        const inside = isHome(x, z) + isHome(ox, oz)
-        if (!inside) rest.push([north, x, z, id(ox, oz)])
-        else {
-          place(north, x, z, inside === 2 ? EDGE.OPEN : EDGE.GATE)
-          join(id(x, z), id(ox, oz))
-        }
-      }
-    }
+  const blocks = new Map()
+  const at = {}
+  const put = (road, s, o, w, d, extra, turn = 0) => {
+    along(road, s, at)
+    const [x, z] = [at.x - at.tz * o, at.z + at.tx * o]
+    const B = place(x, z, Math.atan2(at.tx, at.tz) + turn, w, d, { t: 'block', seed: rng.int(1, 1e9), ...extra })
+    if (riverIndex.dist(x, z) < 9 || railIndex.dist(x, z) < 8 || tollIndex.dist(x, z) < 1 || stations.some((l) => clash(l, B, 4))) return
+    B.own = toChunk(z) * WORLD + toChunk(x)
+    eachChunk(B, (i) => (blocks.has(i) ? blocks.get(i).push(B) : blocks.set(i, [B])))
   }
-  for (const [north, x, z, other] of rng.shuffle(rest)) {
-    const roll = rng.next()
-    const needed = join(id(x, z), other)
-    place(north, x, z, needed ? (roll < 0.5 ? EDGE.OPEN : EDGE.GATE) : roll < 0.32 ? EDGE.CLOSED : roll < 0.6 ? EDGE.GATE : EDGE.OPEN)
+  for (const p of rng.shuffle([...pieces])) {
+    const [a, b] = [find(p.a), find(p.b)]
+    const needed = a !== b
+    parent[a] = b
+    const { road } = p
+    const room = p.s1 - p.s0
+    const [roll, s] = [rng.next(), p.s + rng.range(-0.25, 0.25) * room]
+    if (room < 16) continue
+    if (road.rank === 3) {
+      // checkpoints leave one half of a large road open
+      if (road.cls !== 'raya' || roll > 0.4 || !medianAt(road, s)) continue
+      const side = rng.pick([-1, 1])
+      for (let i = 0; i < 3; i++) put(road, s + (i % 2) * 4, side * (3.1 + i * 3.2), 3, 0.7, { kind: 'jersey', h: 1.1 })
+      if (rng.chance(0.5)) put(road, s + 9, side * 6, 6, 2.4, { kind: 'container', h: 2.6, n: 1 })
+    } else if (!needed && roll < 0.55) {
+      const w = road.outer * 2 + 0.6
+      const n = road.rank > 1 ? 2 : 1
+      const h = 2.6 * rng.int(1, 2)
+      for (let i = 0; i < n; i++) put(road, s, ((i + 0.5) / n - 0.5) * w, w / n, 2.4, { kind: 'container', h, n: Math.round(h / 2.6) })
+    } else if (roll > 0.86 && road.rank > 1) put(road, s, rng.pick([-1, 1]) * 1.8, 3, 0.7, { kind: 'jersey', h: 1.1 })
   }
 
-  const spin = hash01(seed, 5) * TAU
-  const district = (cx, cz) => {
-    if (isHome(cx, cz)) return 0
-    const angle = Math.atan2(cz - HOME, cx - HOME) + spin + (hash01(seed, cx, cz, 9) - 0.5) * 0.45
-    return 1 + Math.floor((((angle % TAU) + TAU) % TAU) / (TAU / 3)) % 3
-  }
-
+  const district = (cx, cz) => (isHome(cx, cz) ? 0 : zoneOfChunk(cx, cz).kind)
   return {
     seed,
     epoch,
     district,
-    west: (cx, cz) => westEdges[id(cx, cz)],
-    north: (cx, cz) => northEdges[id(cx, cz)],
-    gas: (cx, cz) => district(cx, cz) === 3 && hash01(seed, epoch, cx, cz, 31) < 0.6,
+    blocksIn: (cx, cz) => blocks.get(cz * WORLD + cx) ?? none,
+    gas: (cx, cz) => !isHome(cx, cz) && zoneOfChunk(cx, cz).kind === 3 && hash01(seed, epoch, cx, cz, 31) < 0.5,
   }
 }

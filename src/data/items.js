@@ -5,9 +5,9 @@ export const ITEMS = {
   scrap: { name: 'Scrap Metal', type: 'bahan', color: '#a9b2b8', icon: 'plate', desc: 'Bahan dasar konstruksi dan peluru.' },
   copper: { name: 'Copper Wire', type: 'bahan', color: '#e08a4a', icon: 'coil', desc: 'Dari panel dinding.' },
   battery: { name: 'Battery Cell', type: 'konsumsi', color: '#7fd34e', icon: 'battery', desc: 'Pakai: +50 baterai. Juga bahan rakitan.', use: { battery: 50 } },
-  valve: { name: 'Steam Valve', type: 'bahan', color: '#d65a4a', icon: 'valve', desc: 'Langka, dari pipa uap Distrik Turbin.' },
+  valve: { name: 'Steam Valve', type: 'bahan', color: '#d65a4a', icon: 'valve', desc: 'Langka, dari pipa uap Zona Turbin di barat Monas.' },
   chip: { name: 'Microchip', type: 'bahan', color: '#4ec9d3', icon: 'chip', desc: 'Dari bangkai robot dan mesin berat.' },
-  coolant: { name: 'Coolant Canister', type: 'bahan', color: '#5fe0b0', icon: 'tank', desc: 'Dari Saluran Pendingin, untuk medkit dan perangkap uap.' },
+  coolant: { name: 'Coolant Canister', type: 'bahan', color: '#5fe0b0', icon: 'tank', desc: 'Dari Zona Pendingin di selatan Monas, untuk medkit dan perangkap uap.' },
 
   food: { name: 'Makanan Kaleng', type: 'konsumsi', color: '#d9a35b', icon: 'can', desc: 'Pakai: +35 lapar. Hanya dari looting.', use: { hunger: 35 } },
   water: { name: 'Air Botol', type: 'konsumsi', color: '#6bb8ff', icon: 'bottle', desc: 'Pakai: +40 haus. Hanya dari looting.', use: { thirst: 40 } },

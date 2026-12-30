@@ -10,6 +10,7 @@ const colour = () => new THREE.Color(0, 0, 0)
 // one set of uniform objects shared by every material, so lights are uploaded once per frame
 export const shared = {
   uMap: { value: null },
+  uCity: { value: null },
   uNorm: { value: null },
   uNoise: { value: null },
   uShadow: { value: null },
@@ -161,6 +162,9 @@ uniform vec4 uLampPos[${MAX_LAMPS}];
 uniform vec3 uLampColor[${MAX_LAMPS}];
 #endif
 #endif
+#ifdef FAR
+uniform sampler2D uCity;
+#endif
 varying vec3 vW;
 varying vec3 vN;
 varying vec2 vUv;
@@ -221,16 +225,25 @@ void main() {
     // the distance goes slightly out of focus
     vec4 tex = texture(uMap, vec3(vUv, vM.x), smoothstep(45.0, 260.0, dist) * 1.4);
   #endif
+  #ifdef FAR
+    // the ground of the whole city is one picture
+    vec4 city = texture(uCity, vUv);
+    bool plan = vM.x > 199.5;
+    if (plan) tex = vec4(city.rgb, 0.5);
+  #endif
   vec3 N = normalize(vN);
   vec3 up = N;
 
-  bool masonry = vM.x > ${(FACADE - 0.5).toFixed(1)};
+  bool masonry = vM.x > ${(FACADE - 0.5).toFixed(1)} && vM.x < 99.0;
   float metal = masonry ? 0.0 : vM.w;
   float glass = 0.0;
   float gloss = vM.z * tex.a * 1.1;
   vec3 tint = vC.rgb;
   if (masonry) {
-    tint = mix(vec3(1.0), tint, clamp((tex.r - tex.b) / (tex.r + 0.001) * 3.0, 0.0, 1.0));
+    // magenta stands for the paint of the wall
+    float coat = clamp((min(tex.r, tex.b) - tex.g) / (tex.r + 0.001) * 2.4, 0.0, 1.0);
+    tex.rgb = mix(tex.rgb, vec3(max(tex.r, tex.b)), coat);
+    tint = mix(vec3(1.0), tint, coat);
     glass = clamp((tex.a - 0.2) * 1.25, 0.0, 1.0);
     gloss = mix(0.12, 0.97, glass);
   }
@@ -238,6 +251,9 @@ void main() {
 
   #ifdef DETAIL
     vec2 bump = texture(uNorm, vec3(vUv, vM.x)).rg * 2.0 - 1.004;
+    #ifdef FAR
+      if (plan) bump = vec2(0.0);
+    #endif
     vec3 dx = dFdx(vW), dy = dFdy(vW);
     vec2 ux = dFdx(vUv), uy = dFdy(vUv);
     vec3 r1 = cross(dy, N), r2 = cross(N, dx);
@@ -474,8 +490,8 @@ export function createSkyMaterial(map) {
         col += uSunColor * (smoothstep(0.9992, 0.9997, s) * 9.0 * (1.0 - edge * 0.8)) * clear;
       }
       float az = atan(d.z, d.x) * 0.15915494;
-      vec4 t = texture2D(uSkyline, vec2(az * 2.0, d.y * 2.9 + 0.012));
-      if (d.y < 0.33 && d.y > -0.004 && t.r > 0.05) {
+      vec4 t = texture2D(uSkyline, vec2(az * 3.0, d.y * 5.2 + 0.012));
+      if (d.y < 0.185 && d.y > -0.004 && t.r > 0.05) {
         vec3 wall = vec3(0.3, 0.27, 0.24) * (uSky * 0.8 + uSunColor * 0.42 * t.b) + step(1.0 - uLit * 0.9, t.g) * vec3(1.0, 0.7, 0.4) * 1.6 * uStars * step(0.001, t.g);
         vec3 air = skyAt(normalize(vec3(d.x, 0.03, d.z)));
         col = mix(col, mix(air, wall, t.r * t.r * 0.5), smoothstep(0.05, 0.2, t.r) * clear);

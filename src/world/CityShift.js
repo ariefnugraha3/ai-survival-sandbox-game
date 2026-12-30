@@ -1,12 +1,11 @@
-import { CELL, CHUNK, HOME, cellMid } from './grid.js'
+import { campGates } from './city.js'
+import { CELL, CENTER_X, CENTER_Z } from './grid.js'
 
 const FIRST = 420
 const CALM = 330
 const WARNING = 30
 const WAVE_DELAY = 14
 const WAVE_MAX = 200
-const LOW = (HOME - 1) * CHUNK
-const HIGH = (HOME + 2) * CHUNK
 
 // calm -> warning -> corridors move -> patrol wave -> calm
 export class CityShift {
@@ -32,12 +31,11 @@ export class CityShift {
     return { phase: this.phase, left: this.left, wave: this.wave }
   }
 
-  // one of the twelve fixed entrances of the home sector
-  gate(pick = Math.floor(Math.random() * 12)) {
-    const at = LOW + (pick % 3) * CHUNK + 6
-    const side = Math.floor(pick / 3)
-    const [gx, gz] = [[at, LOW - 1], [at, HIGH + 1], [LOW - 1, at], [HIGH + 1, at]][side]
-    return this.g.world.freeNear(cellMid(gx), cellMid(gz), 4)
+  // one of the twelve gates of the camp, a few steps outside
+  gate(pick = Math.floor(Math.random() * campGates.length)) {
+    const { x, z } = campGates[pick]
+    const flat = Math.abs(x - CENTER_X) < Math.abs(z - CENTER_Z)
+    return this.g.world.freeNear(flat ? x : x + Math.sign(x - CENTER_X) * 4, flat ? z + Math.sign(z - CENTER_Z) * 4 : z, 4)
   }
 
   update(dt) {
@@ -69,13 +67,13 @@ export class CityShift {
       this.phase = 'warning'
       this.left = WARNING
       this.beep = 0
-      g.toast('PERINGATAN: CITY SHIFT 30 DETIK LAGI. Koridor luar akan bergeser', 'bad')
+      g.toast('PERINGATAN: CITY SHIFT 30 DETIK LAGI. Barikade jalan akan dipindahkan', 'bad')
     } else if (this.phase === 'warning') {
       this.phase = 'settle'
       this.left = WAVE_DELAY
       this.dark = 1
       g.shiftCity()
-      g.toast('Tata letak kota berubah. Patroli bergerak ke markasmu', 'bad')
+      g.toast('Barikade jalan sudah berpindah. Patroli bergerak ke markasmu', 'bad')
     } else this.launch()
   }
 

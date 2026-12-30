@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { InstancePool } from '../procedural/InstancePool.js'
 import { createBeamMaterial, createShadowMaterial } from '../procedural/materials.js'
 import { robotModels } from '../procedural/models.js'
-import { isHome, toChunk } from '../world/grid.js'
+import { isHome, toCell, toChunk } from '../world/grid.js'
 import { SecurityDrone } from './SecurityDrone.js'
 import { SweeperBot } from './SweeperBot.js'
 
@@ -86,7 +86,8 @@ export class RobotManager {
       const r = 42 + Math.random() * 34
       const at = world.freeNear(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, 5)
       if (isHome(toChunk(at.x), toChunk(at.z)) || Math.hypot(at.x - p.x, at.z - p.z) < 34) continue
-      if (world.roofed(Math.floor(at.x / 3), Math.floor(at.z / 3))) continue
+      const cell = [toCell(at.x), toCell(at.z)]
+      if (world.roofed(...cell) || !world.open(...cell, type === 'drone')) continue
       this.spawn(type, at.x, at.z)
       return
     }

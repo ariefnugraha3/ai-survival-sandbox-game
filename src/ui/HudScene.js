@@ -10,7 +10,6 @@ const STATS = [
   ['battery', 'BATERAI', 0x9ad04a],
   ['oxygen', 'OKSIGEN', 0x5fd6b4],
 ]
-const TOAST_LIFE = 5.5
 const TONE = { info: C.info, good: C.good, bad: C.bad }
 
 export class HudScene extends Scene {
@@ -136,7 +135,7 @@ export class HudScene extends Scene {
       text.setVisible(!!t)
       if (!t) return
       this.set(text, t.text, TONE[t.tone])
-      const alpha = Math.ceil(Math.min(1, (TOAST_LIFE - t.age) * 1.2) * 5) / 5
+      const alpha = Math.ceil(Math.min(1, (t.life - t.age) * 1.2) * 5) / 5
       if (text.y !== y || text.alpha !== alpha) this.stale = true
       text.setPosition(24 * this.S, y).setAlpha(alpha)
       y += text.height + 3 * this.S
@@ -174,7 +173,7 @@ export class HudScene extends Scene {
     const clock = `${String(Math.floor(Math.max(0, cycle.left) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, cycle.left) % 60)).padStart(2, '0')}`
     const status = {
       calm: [clock, 'menuju City Shift', C.text],
-      warning: [clock, 'CITY SHIFT, menjauh dari koridor luar', C.bad],
+      warning: [clock, 'CITY SHIFT, menjauh dari jalan raya', C.bad],
       settle: [clock, 'patroli mendekati markas', C.bad],
       wave: [`GELOMBANG ${cycle.wave}`, `${g.robots.raiders + cycle.queue.length} robot tersisa`, C.bad],
     }[cycle.phase]
@@ -190,7 +189,7 @@ export class HudScene extends Scene {
     this.set(this.prompt, g.interaction.prompt ?? (plan ? plan.problem ?? 'Klik: pasang   R: putar' : ''), g.interaction.locked || plan?.problem ? C.bad : C.text)
 
     for (const t of this.toasts) t.age += dt
-    const alive = this.toasts.filter((t) => t.age < TOAST_LIFE)
+    const alive = this.toasts.filter((t) => t.age < t.life)
     if (this.toasts.length || this.toastsDirty) {
       this.toasts = alive
       this.drawToasts()

@@ -78,6 +78,7 @@ export class PlayerFPV {
     const falling = v.y
     const air = !body.grounded
     moveBody(body, dt, g.world.query(p.x, p.z, 1.2), STEP_HEIGHT)
+    g.world.keepDry(p)
     if (body.grounded && p.y > before + 0.05) this.lift -= p.y - before
     if (air && body.grounded) {
       this.lift -= Math.min(0.25, -falling * 0.02)
