@@ -1,9 +1,10 @@
 import { Settings } from './SaveLoad.js'
 
+// taps: shadow samples per pixel, shadowEvery: frames between redraws of moving shadows (0 = scenery only)
 const PRESETS = {
-  rendah: { radius: 2, texture: 256, bump: false, points: 2, particles: 200, dust: 110, hudFps: 24, minScale: 0.5, maxScale: 0.8, antialias: false, fog: 1.18 },
-  sedang: { radius: 2, texture: 512, bump: true, points: 4, particles: 380, dust: 240, hudFps: 30, minScale: 0.55, maxScale: 1, antialias: false, fog: 1 },
-  tinggi: { radius: 3, texture: 512, bump: true, points: 6, particles: 640, dust: 420, hudFps: 40, minScale: 0.7, maxScale: 1.5, antialias: true, fog: 0.86 },
+  rendah: { radius: 1, texture: 256, detail: false, post: false, points: 2, lamps: 0, taps: 1, shadow: 1024, shadowEvery: 0, anisotropy: 2, particles: 200, dust: 110, hudFps: 24, minScale: 0.5, maxScale: 0.8, antialias: false, samples: 0, shafts: false, fog: 1.25 },
+  sedang: { radius: 2, texture: 512, detail: true, post: true, points: 4, lamps: 4, taps: 4, shadow: 2048, shadowEvery: 3, anisotropy: 4, particles: 380, dust: 240, hudFps: 30, minScale: 0.55, maxScale: 1, antialias: false, samples: 0, shafts: false, fog: 1 },
+  tinggi: { radius: 3, texture: 512, detail: true, post: true, points: 6, lamps: 8, taps: 9, shadow: 3072, shadowEvery: 1, anisotropy: 8, particles: 640, dust: 420, hudFps: 40, minScale: 0.7, maxScale: 1.5, antialias: false, samples: 4, shafts: true, fog: 0.85 },
 }
 
 function detect() {

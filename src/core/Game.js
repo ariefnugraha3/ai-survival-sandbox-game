@@ -6,14 +6,17 @@ import { RobotManager } from '../entities/RobotManager.js'
 import { WeaponSystem } from '../entities/WeaponSystem.js'
 import { AudioEngine } from '../procedural/AudioEngine.js'
 import { Effects } from '../procedural/Effects.js'
-import { createSkyMaterial, shared } from '../procedural/materials.js'
-import { createSkylineTexture, createTextureArray } from '../procedural/textures.js'
+import { Post } from '../procedural/Post.js'
+import { SunShadow } from '../procedural/SunShadow.js'
+import { createSkyMaterial, setupMaterials, shared } from '../procedural/materials.js'
+import { createNoiseTexture, createSkylineTexture, createTextures } from '../procedural/textures.js'
 import { BuildSystem } from '../world/BuildSystem.js'
 import { CityShift } from '../world/CityShift.js'
 import { Hazards } from '../world/Hazards.js'
 import { LootSystem } from '../world/LootSystem.js'
 import { World } from '../world/World.js'
 import { CENTER } from '../world/grid.js'
+import { Daylight } from './Daylight.js'
 import { EventBus } from './EventBus.js'
 import { GameState } from './GameState.js'
 import { Input } from './Input.js'
@@ -27,32 +30,41 @@ const MAX_STEP = 0.05
 const AUTOSAVE = 25
 const LOST_ON_DEATH = 0.5
 const KEPT = new Set(['alat', 'pasif', 'senjata'])
-const FOG = 0.0205
+const FOG = { day: 0.0042, night: 0.0078, gas: 0.05 }
 
 export class Game {
   constructor(canvas) {
     this.bus = EventBus
     this.quality = resolveQuality()
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality.antialias, powerPreference: 'high-performance', stencil: false })
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.12
+    this.renderer.toneMapping = THREE.NoToneMapping
     this.scene = new THREE.Scene()
-    this.camera = new THREE.PerspectiveCamera(74, 1, 0.05, 260)
+    this.camera = new THREE.PerspectiveCamera(74, 1, 0.05, 900)
     this.scene.add(this.camera)
 
-    shared.uMap.value = createTextureArray(this.quality.texture)
-    this.sky = new THREE.Mesh(new THREE.CylinderGeometry(180, 180, 210, 40, 1, true), createSkyMaterial(createSkylineTexture()))
-    this.sky.renderOrder = -10
+    setupMaterials(this.quality)
+    const { color, normal } = createTextures(this.quality.texture, this.quality.detail)
+    for (const t of [color, normal]) if (t) t.anisotropy = Math.min(this.quality.anisotropy, this.renderer.capabilities.getMaxAnisotropy())
+    shared.uMap.value = color
+    shared.uNorm.value = normal
+    shared.uNoise.value = createNoiseTexture()
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), createSkyMaterial(createSkylineTexture()))
+    // drawn after the city so hidden sky costs nothing
+    this.sky.renderOrder = 2
     this.sky.frustumCulled = false
     this.scene.add(this.sky)
+    this.daylight = new Daylight()
+    this.shadow = new SunShadow(this.renderer, this.quality)
+    this.post = this.quality.post ? new Post(this.renderer, this.quality) : null
 
     this.time = 0
     this.mode = 'menu'
     this.stats = { kills: 0 }
-    this.fogColor = new THREE.Color()
-    this.fogTarget = new THREE.Color()
-    this.gasColor = new THREE.Color(...GAS_FOG)
-    this.fogDensity = FOG
+    this.haze = new THREE.Color(1, 1, 1)
+    this.hazeTarget = new THREE.Color()
+    this.gas = 0
+    this.shade = 1
+    this.sunSpot = new THREE.Vector3()
     this.alarm = 0
     this.state = new GameState()
     this.inventory = new InventoryManager()
@@ -60,11 +72,14 @@ export class Game {
     this.audio.volume = Settings.values.volume
     this.input = new Input(canvas)
     this.world = new World(this.scene, this.quality)
+    this.world.shadow = this.shadow
     this.fx = new Effects(this.scene, this.quality)
     this.loot = new LootSystem(this)
     this.build = new BuildSystem(this)
     this.hazards = new Hazards(this)
     this.robots = new RobotManager(this)
+    for (const pool of [...Object.values(this.loot.pools), ...Object.entries(this.build.pools).filter(([name]) => name !== 'turrethead').map(([, pool]) => pool)]) this.shadow.addPool(pool)
+    for (const pool of [this.build.pools.turrethead, this.hazards.arms, this.robots.drones, this.robots.sweepers]) this.shadow.addPool(pool, true)
     this.weapons = new WeaponSystem(this)
     this.player = new PlayerFPV(this)
     this.cycle = new CityShift(this)
@@ -126,7 +141,6 @@ export class Game {
       this.inventory.add('food', 1)
       this.inventory.add('battery', 1)
     }
-    this.fogColor.setRGB(...DISTRICTS[this.world.district(p.x, p.z)].fog)
     this.world.update(p.x, p.z)
     if (!demo) this.save()
   }
@@ -231,6 +245,7 @@ export class Game {
     const w = innerWidth
     const h = innerHeight
     this.renderer.setSize(w, h, false)
+    this.post?.resize(this.renderer.domElement.width, this.renderer.domElement.height)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
     this.fx.resize(this.renderer.domElement.height, this.camera.fov)
@@ -282,29 +297,46 @@ export class Game {
   }
 
   atmosphere(dt) {
-    const { player, cycle } = this
-    const eye = this.mode === 'menu' ? this.camera.position : player.eye
+    const { player, cycle, daylight } = this
+    const menu = this.mode === 'menu'
+    const eye = menu ? this.camera.position : player.eye
     const D = DISTRICTS[this.world.district(eye.x, eye.z)]
-    const gas = this.mode === 'menu' ? 0 : player.gas
     const k = Math.min(1, dt * 1.5)
-    this.fogColor.lerp(this.fogTarget.setRGB(...D.fog).lerp(this.gasColor, gas * 0.85), k)
+    daylight.update(this.time)
+    this.haze.lerp(this.hazeTarget.setRGB(...D.haze), k)
+    this.gas += ((menu ? 0 : player.gas) - this.gas) * k
     const alarm = cycle.phase === 'warning' || cycle.phase === 'settle' ? 1 : cycle.phase === 'wave' ? 0.45 : 0
     this.alarm += (alarm - this.alarm) * k
     const pulse = this.alarm * (0.55 + 0.45 * Math.sin(this.time * 3.4))
-    const dark = 1 - cycle.dark * 0.9
+    const dark = 1 - cycle.dark * 0.85
     shared.uTime.value = this.time
-    shared.uFog.value.copy(this.fogColor).multiplyScalar(dark)
-    shared.uFog.value.r += pulse * 0.05
-    this.fogDensity += (FOG * (1 + gas * 2.6) * this.quality.fog - this.fogDensity) * k
-    shared.uFogD.value = this.fogDensity
-    shared.uBake.value = dark * (1 - this.alarm * 0.45)
+    for (const key of ['uSunColor', 'uSky', 'uGround', 'uZenith', 'uHorizon', 'uGlow']) shared[key].value.multiplyScalar(dark)
+    for (const key of ['uSky', 'uHorizon']) shared[key].value.multiply(this.haze)
     shared.uAlarm.value.setRGB(pulse * 0.24, pulse * 0.025, pulse * 0.015)
-    shared.uSky.value.copy(this.fogColor).multiplyScalar(2.5).addScalar(0.035)
-    shared.uGround.value.copy(this.fogColor).multiplyScalar(1.3).addScalar(0.02)
-    const torch = this.mode !== 'menu' && this.state.flashlightOn ? Math.min(1, 0.35 + this.state.get('battery') / 25) : 0
-    shared.uFlashColor.value.setRGB(3.5 * torch, 3.2 * torch, 2.7 * torch)
-    if (gas > 0.3 && Math.random() < dt * 5) this.fx.gas(eye.x + (Math.random() - 0.5) * 18, 0.6 + Math.random() * 2, eye.z + (Math.random() - 0.5) * 18)
-    this.sky.position.set(eye.x, 85, eye.z)
+    shared.uBake.value = daylight.lamps * dark * (1 - this.alarm * 0.35)
+    const day = 1 - daylight.night * 0.88
+    shared.uGas.value.set(GAS_FOG[0] * day, GAS_FOG[1] * day, GAS_FOG[2] * day, this.gas * 0.86)
+    const fog = FOG.day + (FOG.night - FOG.day) * daylight.night
+    shared.uFogD.value = (fog + (FOG.gas - fog) * this.gas) * this.quality.fog
+
+    // the eye adapts when stepping under a roof
+    const roofed = !menu && this.world.roofed(Math.floor(eye.x / 3), Math.floor(eye.z / 3)) && eye.y < 4
+    this.shade += ((roofed ? 1.4 : 1) - this.shade) * Math.min(1, dt * 1.2)
+    shared.uExposure.value = daylight.exposure * this.shade
+
+    const torch = !menu && this.state.flashlightOn ? Math.min(1, 0.35 + this.state.get('battery') / 25) : 0
+    shared.uFlashColor.value.setRGB(3 * torch, 2.75 * torch, 2.35 * torch)
+    if (this.gas > 0.3 && Math.random() < dt * 5) this.fx.gas(eye.x + (Math.random() - 0.5) * 18, 0.6 + Math.random() * 2, eye.z + (Math.random() - 0.5) * 18)
+    this.world.shineLamps(eye)
+    return eye
+  }
+
+  // moves the sun into screen space for the light shafts
+  spotSun(eye) {
+    const spot = this.post.final.uniforms.uSunSpot.value
+    const { x, y, z } = this.sunSpot.copy(shared.uSunDir.value).multiplyScalar(100).add(eye).project(this.camera)
+    const facing = shared.uSunDir.value.dot(this.player.dir)
+    spot.set(x * 0.5 + 0.5, y * 0.5 + 0.5, z < 1 ? shared.uSunColor.value.r * 0.16 : 0, this.mode === 'menu' ? 0 : Math.max(0, Math.min(1, (facing - 0.35) * 2.5)) * (1 - this.gas))
   }
 
   frame(ms) {
@@ -315,14 +347,17 @@ export class Game {
     else if (this.mode === 'menu') this.orbit(dt)
     this.weapons.holder.visible = this.mode !== 'menu' && this.mode !== 'dead'
     this.input.endFrame()
-    this.atmosphere(dt)
-    const eye = this.mode === 'menu' ? this.camera.position : this.player.eye
+    const eye = this.atmosphere(dt)
     this.world.update(eye.x, eye.z)
     this.loot.update()
     if (this.mode !== 'pause') this.fx.update(dt, eye, this.build.lights([]))
     const gen = this.build.powered ? this.build.generator : null
     this.audio.listen(eye, this.player.dir, this.mode === 'pause' || this.mode === 'menu' ? null : gen, this.mode === 'play' ? this.robots.nearest(4) : [])
-    this.renderer.render(this.scene, this.camera)
+    this.shadow.update(eye, shared.uSunDir.value, shared.uSunColor.value.r + shared.uSunColor.value.b)
+    if (this.post) {
+      this.spotSun(eye)
+      this.post.render(this.scene, this.camera)
+    } else this.renderer.render(this.scene, this.camera)
     if (this.mode === 'play') this.resolution.sample(raw)
   }
 }

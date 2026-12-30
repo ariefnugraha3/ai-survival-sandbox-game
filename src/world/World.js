@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { DISTRICTS } from '../data/districts.js'
-import { createGlowMaterial, createSolidMaterial, toGeometry, toGlowGeometry } from '../procedural/materials.js'
+import { MAX_LAMPS, createFarMaterial, createGlowMaterial, createSolidMaterial, shared, toGeometry, toGlowGeometry } from '../procedural/materials.js'
 import { rayBox } from './collision.js'
-import { CELL, CHUNK, CHUNK_M, LEVEL_H, SIZE, WORLD, cellMid, toCell, toChunk } from './grid.js'
+import { CELL, CHUNK, CHUNK_M, CURB, LEVEL_H, SIZE, WORLD, cellMid, onRoad, toCell, toChunk } from './grid.js'
 import { generateLayout } from './layout.js'
 import { createRegion } from './region.js'
 
@@ -17,14 +17,23 @@ export class World {
   constructor(scene, quality) {
     this.scene = scene
     this.radius = quality.radius
-    this.material = createSolidMaterial(quality)
+    this.material = createSolidMaterial()
     // instanced meshes get their own copy, sharing one makes three.js re-check the program on every draw
-    this.propMaterial = createSolidMaterial(quality)
+    this.propMaterial = createSolidMaterial()
     this.glow = createGlowMaterial()
+    this.farMaterials = [createFarMaterial(), createGlowMaterial(true)]
+    this.farGroup = []
+    this.loaded = new THREE.DataTexture(new Uint8Array(WORLD * WORLD), WORLD, WORLD, THREE.RedFormat)
+    this.loaded.unpackAlignment = 1
+    shared.uLoaded.value = this.loaded
+    this.lampCount = quality.lamps
+    this.shine = []
+    this.shadow = null
     this.chunks = new Map()
     this.layouts = new Array(WORLD * WORLD)
     this.heights = new Float32Array(SIZE * SIZE)
     this.roofs = new Uint8Array(SIZE * SIZE)
+    this.navs = new Uint8Array(SIZE * SIZE)
     this.dynamic = new Map()
     this.edges = new Map()
     this.blocked = new Map()
@@ -34,7 +43,7 @@ export class World {
     this.pool = Array.from({ length: 256 }, () => ({}))
     this.found = []
     this.worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' })
-    this.worker.onmessage = ({ data }) => this.ready.push(data)
+    this.worker.onmessage = ({ data }) => (data.far ? this.installFar(data) : this.ready.push(data))
   }
 
   // buildings survive a shift, everything generated does not
@@ -44,6 +53,8 @@ export class World {
     this.pending.clear()
     this.ready.length = 0
     this.center = null
+    this.wantFar = true
+    this.shineAt = null
   }
 
   clearDynamic() {
@@ -63,6 +74,7 @@ export class World {
         const i = (cz * CHUNK + z) * SIZE + cx * CHUNK + x
         this.heights[i] = L.h[z * CHUNK + x]
         this.roofs[i] = L.roof[z * CHUNK + x]
+        this.navs[i] = L.nav[z * CHUNK + x]
       }
     }
     L.cells = new Map()
@@ -85,6 +97,13 @@ export class World {
 
   roofed(gx, gz) {
     return this.height(gx, gz) < 99 && this.roofs[gz * SIZE + gx] === 1
+  }
+
+  // the drawn ground: carriageways lie a curb lower, physics stays flat
+  groundAt(x, z) {
+    const [cx, cz] = [toChunk(x), toChunk(z)]
+    const L = this.layout(cx, cz)
+    return L && onRoad(L, x - cx * CHUNK_M, z - cz * CHUNK_M) ? -CURB : 0
   }
 
   district(x, z) {
@@ -127,7 +146,38 @@ export class World {
         }
       }
     }
+    // see the instance colour in the solid shader
+    if (y < 4 && this.roofed(toCell(x), toCell(z))) out.x += 16
     return out
+  }
+
+  // street lamps close enough to mirror in wet asphalt
+  shineLamps(eye) {
+    if (!this.lampCount) return
+    if (!this.shineAt || Math.hypot(eye.x - this.shineAt.x, eye.z - this.shineAt.z) > 3) {
+      this.shineAt = { x: eye.x, z: eye.z }
+      const [cx, cz] = [toChunk(eye.x), toChunk(eye.z)]
+      this.shine = []
+      for (let j = cz - 1; j <= cz + 1; j++) {
+        for (let i = cx - 1; i <= cx + 1; i++) {
+          for (const l of this.layout(i, j)?.lamps ?? []) {
+            if (l.kind !== 'pole' && l.kind !== 'wall') continue
+            const [x, z] = [l.x + i * CHUNK_M, l.z + j * CHUNK_M]
+            this.shine.push({ x, y: l.y, z, c: l.c, d: Math.hypot(x - eye.x, z - eye.z) })
+          }
+        }
+      }
+      this.shine.sort((a, b) => a.d - b.d)
+    }
+    for (let i = 0; i < MAX_LAMPS; i++) {
+      const l = this.shine[i]
+      if (!l) shared.uLampPos.value[i].set(0, -999, 0, 1)
+      else {
+        const k = 2.4 * shared.uBake.value * Math.max(0, 1 - l.d / 48)
+        shared.uLampPos.value[i].set(l.x, l.y, l.z, 1 / 1100)
+        shared.uLampColor.value[i].set(l.c[0] * k, l.c[1] * k, l.c[2] * k)
+      }
+    }
   }
 
   eachCell(b, fn) {
@@ -165,7 +215,7 @@ export class World {
   open(gx, gz, fly) {
     const h = this.height(gx, gz)
     if (fly) return h < BLOCK_FLY && !this.roofs[gz * SIZE + gx]
-    return h === 0 && !this.blocked.has(gz * SIZE + gx)
+    return h === 0 && !this.navs[gz * SIZE + gx] && !this.blocked.has(gz * SIZE + gx)
   }
 
   // cost of a straight step to a neighbour cell, 0 when impossible
@@ -294,6 +344,10 @@ export class World {
       for (const [id, chunk] of this.chunks) {
         if (Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) > this.radius + 1) this.drop(id)
       }
+      if (this.wantFar) {
+        this.wantFar = false
+        this.worker.postMessage({ seed, epoch, far: true })
+      }
       this.onLayout?.(cx, cz)
     }
     // one upload per frame avoids hitches on weak gpus
@@ -322,7 +376,29 @@ export class World {
       m.matrixAutoUpdate = false
       this.scene.add(m)
     }
-    this.chunks.set(id, { cx: data.cx, cz: data.cz, epoch: data.epoch, group })
+    this.chunks.set(id, { cx: data.cx, cz: data.cz, epoch: data.epoch, group, twin: this.shadow?.add(mesh) })
+    this.flag(id, 255)
+  }
+
+  flag(id, value) {
+    this.loaded.image.data[id] = value
+    this.loaded.needsUpdate = true
+  }
+
+  installFar(data) {
+    if (data.seed !== this.region.seed || data.epoch !== this.region.epoch) return
+    for (const m of this.farGroup) {
+      this.scene.remove(m)
+      m.geometry.dispose()
+    }
+    this.farGroup = [toGeometry(data.solid), toGlowGeometry(data.glow)].map((geometry, i) => {
+      const m = new THREE.Mesh(geometry, this.farMaterials[i])
+      m.frustumCulled = false
+      m.matrixAutoUpdate = false
+      m.renderOrder = i ? 4 : 1
+      this.scene.add(m)
+      return m
+    })
   }
 
   drop(id) {
@@ -332,6 +408,8 @@ export class World {
       this.scene.remove(m)
       m.geometry.dispose()
     }
+    if (chunk.twin) this.shadow.remove(chunk.twin)
+    this.flag(id, 0)
     this.chunks.delete(id)
   }
 

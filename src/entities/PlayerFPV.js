@@ -33,6 +33,7 @@ export class PlayerFPV {
     this.shake = 0
     this.bob = 0
     this.lift = 0
+    this.ground = 0
     this.slow = 0
     this.immune = 0
     this.stride = 0
@@ -84,6 +85,8 @@ export class PlayerFPV {
       if (falling < -11) this.damage((-falling - 11) * 9, 'jatuh')
     }
     this.lift *= Math.exp(-11 * dt)
+    const low = p.y < 0.05 && !g.build.floorAt(p.x, p.z) ? g.world.groundAt(p.x, p.z) : 0
+    this.ground += (low - this.ground) * Math.min(1, dt * 14)
 
     const ground = Math.hypot(v.x, v.z)
     if (body.grounded && ground > 0.6) {
@@ -170,7 +173,7 @@ export class PlayerFPV {
     this.pain = Math.max(0, (this.pain ?? 0) - dt * 1.4)
     const amp = this.sprinting ? 0.055 : 0.03
     const drop = this.dead ? 1.2 : 0
-    this.eye.set(p.x, p.y + EYE_HEIGHT + this.lift + Math.sin(this.bob * 2) * amp - drop, p.z)
+    this.eye.set(p.x, p.y + EYE_HEIGHT + this.ground + this.lift + Math.sin(this.bob * 2) * amp - drop, p.z)
     const s = this.shake * 0.05
     const r = () => (Math.random() - 0.5) * s
     camera.position.copy(this.eye)

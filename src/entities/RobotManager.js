@@ -159,7 +159,7 @@ export class RobotManager {
   draw() {
     const pools = [this.drones, this.sweepers, this.brushes, this.cones, this.shadows]
     for (const p of pools) p.begin()
-    const { time, build } = this.g
+    const { time, build, world } = this.g
     for (const e of this.list) {
       const tint = lit.copy(e.light).addScalar(e.hurt * 1.2)
       const { x, y, z } = e.pos
@@ -170,9 +170,10 @@ export class RobotManager {
           const hot = e.state === 'chase'
           this.cones.add(x, y - 0.05, z, e.yaw, hot ? coneTint.set(0.26, 0.025, 0.015) : e.state === 'search' || e.raid ? coneTint.set(0.17, 0.08, 0.015) : coneTint.set(0.045, 0.06, 0.07), 0.42)
         }
-        this.shadows.add(x, build.floorAt(x, z) + 0.03, z, 0, null, 0, 0, 1.7)
+        this.shadows.add(x, (build.floorAt(x, z) || world.groundAt(x, z)) + 0.03, z, 0, null, 0, 0, 1.7)
       } else {
-        const lift = build.floorAt(x, z)
+        e.lift += ((build.floorAt(x, z) || world.groundAt(x, z)) - e.lift) * 0.2
+        const { lift } = e
         this.sweepers.add(x, y + lift, z, e.yaw, tint)
         this.brushes.add(x + Math.sin(e.yaw) * 0.95, y + 0.42 + lift, z + Math.cos(e.yaw) * 0.95, e.yaw, tint, e.spin)
         this.shadows.add(x, lift + 0.03, z, e.yaw, null, 0, 0, 2.9)

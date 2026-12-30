@@ -5,7 +5,7 @@ import { CELL, SIZE, toCell } from '../world/grid.js'
 import { C, label, plate } from './theme.js'
 
 const STATS = [
-  ['health', 'HP', 0xd9483c],
+  ['health', 'HP', 0x5fa64a],
   ['hunger', 'LAPAR', 0xd99a4a],
   ['thirst', 'HAUS', 0x4aa3e0],
   ['battery', 'BATERAI', 0x9ad04a],
@@ -31,17 +31,20 @@ export class HudScene extends Scene {
     this.root = this.add.container(0, 0)
     this.pain = this.add.image(0, 0, this.vignette()).setOrigin(0).setDisplaySize(this.W, this.H).setAlpha(0)
     this.live = this.add.graphics()
-    this.bars = this.add.graphics()
-    this.barTexts = STATS.map(([, name]) => label(this, 0, 0, name, 11 * S, '#ffffff', { stroke: '#10141a', strokeThickness: 2 * S }))
+    const ink = (px = 3) => ({ stroke: '#0a0c0e', strokeThickness: px * S })
+    this.barTexts = STATS.map(([, name]) => label(this, 0, 0, name, 12 * S, '#ffffff', ink(2.5)))
     this.slots = this.add.container(0, 0)
     this.createMap()
+    this.bars = this.add.graphics()
 
-    this.timer = label(this, this.W / 2, 18 * S, '', 19 * S, C.text, { align: 'center' }).setOrigin(0.5, 0)
-    this.phase = label(this, this.W / 2, 42 * S, '', 13 * S, C.dim).setOrigin(0.5, 0)
-    this.goalHead = label(this, 24 * S, 20 * S, 'TUJUAN', 12 * S, C.amberText)
-    this.goal = label(this, 24 * S, 36 * S, '', 15 * S, C.text, { wordWrap: { width: 330 * S } })
-    this.ammo = label(this, this.W - 26 * S, this.H - 58 * S, '', 34 * S).setOrigin(1, 0.5)
-    this.itemName = label(this, this.W - 26 * S, this.H - 28 * S, '', 14 * S, C.dim).setOrigin(1, 0.5)
+    this.timer = label(this, this.W / 2, 18 * S, '', 21 * S, C.text, { align: 'center', ...ink(4) }).setOrigin(0.5, 0)
+    this.phase = label(this, this.W / 2, 45 * S, '', 13 * S, C.text, ink()).setOrigin(0.5, 0)
+    this.goalHead = label(this, 24 * S, 20 * S, 'TUJUAN', 12 * S, C.amberText, ink())
+    this.goal = label(this, 24 * S, 36 * S, '', 15 * S, C.text, { ...ink(), wordWrap: { width: 330 * S } })
+    this.ammo = label(this, this.W - 26 * S, this.H - 58 * S, '', 34 * S, C.text, ink(4)).setOrigin(1, 0.5)
+    this.itemName = label(this, this.W - 26 * S, this.H - 28 * S, '', 14 * S, C.text, ink()).setOrigin(1, 0.5)
+    this.hour = label(this, this.W - 26 * S, 18 * S, '', 30 * S, C.text, ink(4)).setOrigin(1, 0)
+    this.place = label(this, this.W - 26 * S, 54 * S, '', 13 * S, C.text, ink()).setOrigin(1, 0)
     this.prompt = label(this, this.W / 2, this.H / 2 + 46 * S, '', 16 * S, C.text, { align: 'center', stroke: '#000000', strokeThickness: 3 * S }).setOrigin(0.5)
     this.toastTexts = Array.from({ length: 5 }, () => label(this, 24 * S, 0, '', 15 * S, C.text, { stroke: '#000000', strokeThickness: 3 * S, wordWrap: { width: 460 * S } }))
     this.marker = { t: 0, kind: 'hit' }
@@ -88,13 +91,13 @@ export class HudScene extends Scene {
   createMap() {
     const { S } = this
     const R = (this.R = 82 * S)
-    const x = this.W - R - 22 * S
-    const y = R + 22 * S
+    const x = R + 30 * S
+    const y = this.H - R - 34 * S
     this.mapAt = { x, y }
     if (this.textures.exists('minimap')) this.textures.remove('minimap')
     this.mapTex = this.textures.createCanvas('minimap', MAP_CELLS * MAP_PX, MAP_CELLS * MAP_PX)
     this.mapScale = (R * 2) / (34 * CELL)
-    this.add.graphics().fillStyle(0x07090b, 0.82).fillCircle(x, y, R)
+    this.add.graphics().fillStyle(0x07090b, 0.82).fillCircle(x, y, R + 9 * S)
     this.mapImage = this.add.image(0, 0, 'minimap').setOrigin(0).setScale((this.mapScale * CELL) / MAP_PX)
     this.blips = this.add.graphics()
     this.mapBox = this.add.container(x, y, [this.mapImage, this.blips])
@@ -102,7 +105,6 @@ export class HudScene extends Scene {
     mask.fillStyle(0xffffff).fillCircle(x, y, R - 2 * S)
     this.mapBox.setMask(mask.createGeometryMask())
     this.rim = this.add.graphics()
-    this.place = label(this, x, y + R + 26 * S, '', 13 * S, C.dim).setOrigin(0.5, 0)
     this.mapCell = null
   }
 
@@ -113,7 +115,7 @@ export class HudScene extends Scene {
     const x0 = gx - (MAP_CELLS >> 1)
     const z0 = gz - (MAP_CELLS >> 1)
     this.mapOrigin = { x: x0 * CELL, z: z0 * CELL }
-    ctx.fillStyle = '#07090b'
+    ctx.fillStyle = '#101417'
     ctx.fillRect(0, 0, MAP_CELLS * MAP_PX, MAP_CELLS * MAP_PX)
     for (let j = 0; j < MAP_CELLS; j++) {
       for (let i = 0; i < MAP_CELLS; i++) {
@@ -121,7 +123,7 @@ export class HudScene extends Scene {
         const z = z0 + j
         if (x < 0 || z < 0 || x >= SIZE || z >= SIZE) continue
         const h = world.height(x, z)
-        ctx.fillStyle = h === 0 ? (world.gasAt((x + 0.5) * CELL, (z + 0.5) * CELL) ? '#26371b' : world.roofed(x, z) ? '#23282c' : '#1a1f23') : h < 1.3 ? '#343b40' : h < 5 ? '#5a646b' : '#7d8890'
+        ctx.fillStyle = h === 0 ? (world.gasAt((x + 0.5) * CELL, (z + 0.5) * CELL) ? '#33471f' : world.roofed(x, z) ? '#2b3034' : world.groundAt((x + 0.5) * CELL, (z + 0.5) * CELL) < 0 ? '#6d7276' : '#3a4044') : h < 1.3 ? '#4a5156' : h < 5 ? '#23282c' : '#15191c'
         ctx.fillRect(i * MAP_PX, j * MAP_PX, MAP_PX, MAP_PX)
       }
     }
@@ -159,7 +161,7 @@ export class HudScene extends Scene {
 
     const { x, y } = this.mapAt
     const rim = this.rim.clear()
-    rim.lineStyle(2 * S, C.edge, 1).strokeCircle(x, y, R)
+    rim.lineStyle(1.5 * S, 0x000000, 0.6).strokeCircle(x, y, R)
     rim.fillStyle(0xffffff, 1).fillTriangle(x, y - 7 * S, x - 5 * S, y + 6 * S, x + 5 * S, y + 6 * S)
     const home = g.build.generator ?? { x: (SIZE * CELL) / 2, z: (SIZE * CELL) / 2 }
     const [dx, dz] = [home.x - p.x, home.z - p.z]
@@ -170,35 +172,40 @@ export class HudScene extends Scene {
 
     const w = 110 * S
     const level = g.noiseLevel / 100
-    rim.fillStyle(0x000000, 0.55).fillRect(x - w / 2, y + R + 10 * S, w, 6 * S)
-    rim.fillStyle(level > 0.6 ? 0xff5a3a : level > 0.3 ? 0xffb03a : 0x7fb0c0, 1).fillRect(x - w / 2, y + R + 10 * S, w * level, 6 * S)
+    rim.fillStyle(0x000000, 0.55).fillRect(x - w / 2, y + R + 15 * S, w, 5 * S)
+    rim.fillStyle(level > 0.6 ? 0xff5a3a : level > 0.3 ? 0xffb03a : 0x7fb0c0, 1).fillRect(x - w / 2, y + R + 15 * S, w * level, 5 * S)
   }
 
+  // the vital signs run around the radar, spare gear shows up next to it
   drawBars() {
-    const { g, S } = this
+    const { g, S, R } = this
+    const { x, y } = this.mapAt
     const held = g.inventory.held
-    const show = {
-      health: true, hunger: true, thirst: true,
-      battery: g.state.flashlightOn || held === 'welder' || held === 'scanner',
-      oxygen: g.player.masked || (g.player.gas > 0.15 && g.inventory.has('mask')),
-    }
     const b = this.bars.clear()
-    const order = ['health', 'hunger', 'thirst', 'battery', 'oxygen'].filter((s) => show[s])
+    const r = R + 5 * S
+    const arcs = { health: [93, 267], thirst: [-87, -3], hunger: [87, 3] }
     this.barTexts.forEach((t) => t.setVisible(false))
-    order.forEach((stat, i) => {
-      const at = STATS.findIndex(([s]) => s === stat)
-      const [, , color] = STATS[at]
-      const main = stat === 'health'
-      const w = (main ? 250 : 190) * S
-      const h = (main ? 21 : 17) * S
-      const x = 24 * S
-      const y = this.H - 44 * S - (i ? 6 * S + i * 21 * S : 0)
-      const value = g.state.get(stat) / 100
-      plate(b, x, y, w, h, 5 * S, 0x05070a, 0.7)
-      if (value > 0.01) b.fillStyle(value < 0.25 && !main ? 0xd9483c : color, 1).fillRect(x + 2 * S, y + 2 * S, (w - 4 * S) * value, h - 4 * S)
-      this.barTexts[at].setPosition(x + 7 * S, y + h / 2).setOrigin(0, 0.5).setVisible(true)
+    let row = 0
+    STATS.forEach(([stat, , color], i) => {
+      const value = Math.max(0, Math.min(1, g.state.get(stat) / 100))
+      const low = value < 0.25
+      const text = this.barTexts[i]
+      if (arcs[stat]) {
+        const [from, to] = arcs[stat].map((a) => (a * Math.PI) / 180)
+        const arc = (end, tone, alpha) => b.lineStyle(7 * S, tone, alpha).beginPath().arc(x, y, r, from, end, end < from).strokePath()
+        arc(to, 0x1b2125, 0.95)
+        if (value > 0.01) arc(from + (to - from) * value, low ? 0xe0402e : color, 1)
+        const at = { health: [x - R * 0.74, y - R * 0.95, 1], thirst: [x + R * 0.8, y - R * 0.86, 0], hunger: [x + R * 0.8, y + R * 0.86, 0] }[stat]
+        text.setPosition(at[0], at[1]).setOrigin(at[2], 0.5).setVisible(true).setColor(low ? C.bad : '#ffffff')
+        return
+      }
+      const on = stat === 'battery' ? g.state.flashlightOn || held === 'welder' || held === 'scanner' : g.player.masked || (g.player.gas > 0.15 && g.inventory.has('mask'))
+      if (!on) return
+      const [bx, by, w, h] = [x + R + 26 * S, y + 8 * S - row++ * 34 * S, 104 * S, 8 * S]
+      b.fillStyle(0x000000, 0.6).fillRect(bx - 1.5 * S, by - 1.5 * S, w + 3 * S, h + 3 * S)
+      b.fillStyle(low ? 0xe0402e : color, 1).fillRect(bx, by, w * value, h)
+      text.setPosition(bx, by - 10 * S).setOrigin(0, 0.5).setVisible(true)
     })
-    this.barKey = order.length
   }
 
   drawSlots() {
@@ -292,6 +299,7 @@ export class HudScene extends Scene {
     this.set(this.timer, status[0], status[2])
     this.set(this.phase, g.player.safe ? `${status[1]}  |  zona aman` : status[1])
     this.set(this.goal, g.objectives.text)
+    this.set(this.hour, g.daylight.clock)
 
     const held = inventory.held
     const { gun } = weapons

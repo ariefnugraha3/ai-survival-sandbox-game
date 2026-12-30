@@ -6,12 +6,12 @@ const DARK = [0.2, 0.21, 0.23]
 const YELLOW = [0.95, 0.62, 0.1]
 const RED = [1, 0.12, 0.06]
 const K = 1.2
-const plate = (c, g = 0.6) => style(TEX.PLATE, c, 0, g, K)
-const metal = (c = STEEL, g = 0.7) => style(TEX.PIPE, c, 0, g, K)
-const tech = (c = [0.8, 0.8, 0.8]) => style(TEX.TECH, c, 0, 0.5, K)
-const rust = (c = [0.9, 0.7, 0.6]) => style(TEX.RUST, c, 0, 0.4, K)
-const hazard = style(TEX.HAZARD, [1, 1, 1], 0, 0.4, K)
-const glow = (c, e = 5) => style(TEX.PLATE, c, e, 0, K)
+const plate = (c, g = 0.6) => style(TEX.PAINT, c.map((v) => v * v * 0.72 + v * 0.06), 0, g, K)
+const metal = (c = STEEL, g = 0.7) => style(TEX.PIPE, shade(c, 0.5), 0, g, K, { m: 0.4 })
+const tech = (c = [0.8, 0.8, 0.8]) => style(TEX.TECH, shade(c, 0.62), 0, 0.5, K)
+const rust = (c = [0.9, 0.7, 0.6]) => style(TEX.RUST, shade(c, 0.66), 0, 0.4, K)
+const hazard = style(TEX.HAZARD, [0.7, 0.7, 0.7], 0, 0.4, K)
+const glow = (c, e = 5) => style(TEX.PLATE, c, e * 0.7, 0, K)
 const rubber = style(TEX.RUBBER, [0.35, 0.35, 0.37], 0, 0.2, 0.5)
 const alongX = { rz: -Math.PI / 2 }
 const alongZ = { rx: Math.PI / 2 }
@@ -28,11 +28,11 @@ const model = (fn) => {
 
 export const lootModels = {
   pile: model((b) => {
-    ;[[0, 0.12, 0, 0.8, 0.2, 0.5, 0.2], [0.25, 0.28, 0.1, 0.5, 0.12, 0.35, 0.9], [-0.3, 0.2, 0.2, 0.45, 0.25, 0.2, 2], [0.1, 0.18, -0.3, 0.6, 0.1, 0.25, 1.4]].forEach(([x, y, z, w, h, d, ry], i) => b.at(x, y, z, { ry, rx: 0.2 * (i - 1), rz: 0.15 * i }, () => b.cube(0, 0, 0, w, h, d, i % 2 ? rust() : metal([0.8, 0.78, 0.75]))))
+    ;[[0, 0.12, 0, 0.8, 0.2, 0.5, 0.2], [0.25, 0.28, 0.1, 0.5, 0.12, 0.35, 0.9], [-0.3, 0.2, 0.2, 0.45, 0.25, 0.2, 2], [0.1, 0.18, -0.3, 0.6, 0.1, 0.25, 1.4]].forEach(([x, y, z, w, h, d, ry], i) => b.at(x, y, z, { ry, rx: 0.2 * (i - 1), rz: 0.15 * i }, () => b.cube(0, 0, 0, w, h, d, i % 2 ? rust() : metal([0.62, 0.6, 0.58]))))
     b.at(-0.1, 0.3, 0, { rz: 1.2, ry: 0.5 }, () => b.cyl(0, -0.4, 0, 0.06, 0.45, metal([0.9, 0.55, 0.35]), { sides: 6 }))
   }),
   crate: model((b) => {
-    b.box(-0.55, 0.05, -0.55, 0.55, 1.05, 0.55, style(TEX.CONTAINER, [0.78, 0.6, 0.3], 0, 0.3, 1.1))
+    b.box(-0.55, 0.05, -0.55, 0.55, 1.05, 0.55, style(TEX.CONTAINER, [0.42, 0.33, 0.18], 0, 0.3, 1.1))
     for (const x of [-0.6, 0.5]) for (const z of [-0.6, 0.5]) b.box(x, 0, z, x + 0.1, 1.1, z + 0.1, metal(DARK))
     b.box(-0.6, 0.5, -0.6, 0.6, 0.6, 0.6, hazard, Infinity, true)
     b.box(-0.6, 1.02, -0.6, 0.6, 1.1, 0.6, metal(DARK), Infinity, true)
@@ -172,18 +172,18 @@ const bars = (b) => {
 
 export const buildingModels = {
   floor: model((b) => {
-    b.box(-1.5, -0.1, -1.5, 1.5, 0.14, 1.5, style(TEX.FLOOR, [0.8, 0.82, 0.85], 0, 0.7), Infinity, true)
+    b.box(-1.5, -0.1, -1.5, 1.5, 0.14, 1.5, style(TEX.FLOOR, [0.5, 0.51, 0.53], 0, 0.7), Infinity, true)
     b.box(-1.5, -0.12, -1.5, 1.5, 0.1, -1.4, hazard, Infinity, true)
     b.box(-1.5, -0.12, 1.4, 1.5, 0.1, 1.5, hazard, Infinity, true)
   }),
   wall: model((b) => {
-    b.cube(0, 1.5, 0, 3, 3, 0.16, style(TEX.PANEL, [0.75, 0.78, 0.82], 0, 0.6))
+    b.cube(0, 1.5, 0, 3, 3, 0.16, style(TEX.PANEL, [0.46, 0.48, 0.5], 0, 0.6))
     for (const x of [-1.42, 0, 1.42]) b.cube(x, 1.5, 0, 0.14, 3, 0.26, metal([0.45, 0.47, 0.5]))
     for (const y of [0.08, 2.92]) b.cube(0, y, 0, 3, 0.16, 0.26, rust())
   }),
   doorframe: model((b) => {
-    for (const x of [-1.125, 1.125]) b.cube(x, 1.5, 0, 0.75, 3, 0.18, style(TEX.PANEL, [0.75, 0.78, 0.82], 0, 0.6))
-    b.cube(0, 2.75, 0, 1.5, 0.5, 0.18, style(TEX.PANEL, [0.75, 0.78, 0.82], 0, 0.6))
+    for (const x of [-1.125, 1.125]) b.cube(x, 1.5, 0, 0.75, 3, 0.18, style(TEX.PANEL, [0.46, 0.48, 0.5], 0, 0.6))
+    b.cube(0, 2.75, 0, 1.5, 0.5, 0.18, style(TEX.PANEL, [0.46, 0.48, 0.5], 0, 0.6))
     for (const x of [-0.79, 0.79]) b.cube(x, 1.25, 0, 0.08, 2.5, 0.28, hazard)
     b.cube(0, 2.54, 0, 1.6, 0.08, 0.28, hazard)
   }),
@@ -193,7 +193,7 @@ export const buildingModels = {
     for (const z of [0.08, -0.08]) b.cube(0.5, 1.15, z, 0.18, 0.12, 0.05, glow([0.2, 1, 0.5], 4))
   }),
   window: model((b) => {
-    const s = style(TEX.PANEL, [0.75, 0.78, 0.82], 0, 0.6)
+    const s = style(TEX.PANEL, [0.46, 0.48, 0.5], 0, 0.6)
     b.cube(0, 0.5, 0, 3, 1, 0.16, s)
     b.cube(0, 2.6, 0, 3, 0.8, 0.16, s)
     for (const x of [-1.25, 1.25]) b.cube(x, 1.6, 0, 0.5, 1.2, 0.16, s)
@@ -202,7 +202,7 @@ export const buildingModels = {
     bars(b)
   }),
   stairs: model((b) => {
-    for (let i = 0; i < 6; i++) b.box(-1.4, i * 0.5 + 0.38, -1.5 + i * 0.5, 1.4, (i + 1) * 0.5, -1 + i * 0.5, style(TEX.GRATE, [0.8, 0.8, 0.82], 0, 0.4, 1.5), Infinity, true)
+    for (let i = 0; i < 6; i++) b.box(-1.4, i * 0.5 + 0.38, -1.5 + i * 0.5, 1.4, (i + 1) * 0.5, -1 + i * 0.5, style(TEX.GRATE, [0.5, 0.5, 0.52], 0, 0.4, 1.5), Infinity, true)
     for (const x of [-1.45, 1.35]) b.at(x + 0.05, 1.5, 0, { rx: -Math.PI / 4 }, () => b.cube(0, 0, 0, 0.1, 0.3, 4.1, metal([0.8, 0.55, 0.14])))
   }),
   fence: model((b) => {
@@ -260,104 +260,235 @@ export const buildingModels = {
   }),
 }
 
-const glove = style(TEX.RUBBER, [0.5, 0.34, 0.2], 0, 0.2, 0.3)
-const sleeve = style(TEX.RUBBER, [0.34, 0.32, 0.27], 0, 0.15, 0.3)
-const hand = (b, x, y, z, ry = 0, rx = 0.5) =>
+const leather = style(TEX.RUBBER, [0.13, 0.1, 0.085], 0, 0.45, 0.22)
+const seam = style(TEX.RUBBER, [0.07, 0.055, 0.05], 0, 0.3, 0.22)
+const coat = style(TEX.CONCRETE, [0.2, 0.19, 0.17], 0, 0.1, 0.35)
+const cuff = style(TEX.CONCRETE, [0.13, 0.125, 0.115], 0, 0.1, 0.25)
+
+const ring = (x, y, z, rx, ry, n = 10) => Array.from({ length: n + 1 }, (_, i) => {
+  const a = Math.PI - (i / n) * Math.PI * 2
+  return [x + Math.cos(a) * rx, y + Math.sin(a) * ry, z]
+})
+// closed tube along z through rings of [x, y, z, rx, ry]
+const tube = (b, rings, s, n) => b.loft(rings.map((r) => ring(...r, n)), () => s, 0.2)
+
+function finger(b, points, r, s) {
+  for (let i = 0; i + 1 < points.length; i++) {
+    b.rod(points[i], points[i + 1], r * (1 - i * 0.07), s, 7)
+    b.at(...points[i + 1], {}, () => b.cube(0, 0, 0, r * 1.75, r * 1.75, r * 1.75, s, r * 0.55))
+  }
+}
+
+// gloved hand closed around an upright grip at the origin, side -1 is the left hand
+const hand = (b, x, y, z, ry = 0, rx = 0.5, side = 1) =>
   b.at(x, y, z, { ry, rx }, () => {
-    b.cube(0, 0, 0, 0.1, 0.11, 0.12, glove)
-    b.cube(0, -0.01, -0.07, 0.09, 0.07, 0.05, glove)
-    b.cube(0, -0.02, 0.24, 0.12, 0.12, 0.38, sleeve)
+    const p = side
+    // back of the hand, wrist and sleeve
+    tube(b, [[p * 0.03, 0.002, -0.052, 0.012, 0.036], [p * 0.034, 0.002, -0.036, 0.024, 0.047], [p * 0.03, 0, 0.012, 0.032, 0.049], [p * 0.02, -0.004, 0.05, 0.031, 0.04], [p * 0.014, -0.008, 0.082, 0.03, 0.033]], leather, 10)
+    tube(b, [[p * 0.014, -0.008, 0.078, 0.036, 0.039], [p * 0.013, -0.008, 0.098, 0.037, 0.04]], seam, 10)
+    tube(b, [[p * 0.013, -0.01, 0.094, 0.04, 0.043], [p * 0.012, -0.012, 0.13, 0.045, 0.048], [p * 0.012, -0.016, 0.136, 0.041, 0.044]], cuff, 10)
+    tube(b, [[p * 0.012, -0.012, 0.128, 0.042, 0.046], [p * 0.014, -0.02, 0.2, 0.05, 0.053], [p * 0.012, -0.03, 0.28, 0.049, 0.054], [p * 0.018, -0.045, 0.38, 0.058, 0.062], [p * 0.02, -0.06, 0.52, 0.064, 0.07]], coat, 12)
+    for (const [i, fy] of [0.032, 0.0105, -0.011, -0.031].entries()) {
+      const r = [0.0118, 0.0125, 0.012, 0.0105][i]
+      const reach = [0.004, 0.008, 0.006, 0][i]
+      finger(b, [[p * 0.036, fy, -0.03], [p * 0.03, fy, -0.056 - reach], [p * -0.006, fy - 0.001, -0.066 - reach], [p * -0.031, fy - 0.002, -0.046 - reach], [p * -0.031, fy - 0.002, -0.026]], r, leather)
+      b.cube(p * 0.041, fy, -0.036, 0.014, 0.015, 0.016, seam)
+    }
+    finger(b, [[p * 0.012, 0.03, 0.026], [p * -0.02, 0.048, 0.006], [p * -0.034, 0.05, -0.026], [p * -0.032, 0.046, -0.05]], 0.0135, leather)
   })
-const barrel = (b, z, r, len, s = metal(DARK, 0.9), y = 0, x = 0) => b.at(x, y, z, { rx: -Math.PI / 2 }, () => b.cyl(0, 0, 0, r, len, s, { sides: 9 }))
-const small = (l, c, e = 0, g = 0.7) => style(l, c, e, g, 0.5)
-const gunMetal = small(TEX.PIPE, [0.27, 0.29, 0.33], 0, 1)
-const gunSteel = small(TEX.PIPE, [0.6, 0.62, 0.66], 0, 1)
-const gunRust = small(TEX.RUST, [0.9, 0.6, 0.45], 0, 0.6)
+const barrel = (b, z, r, len, s = metal(DARK, 0.9), y = 0, x = 0) => b.at(x, y, z, { rx: -Math.PI / 2 }, () => b.cyl(0, 0, 0, r, len, s, { sides: 12 }))
+const small = (l, c, e = 0, g = 0.7, m = 0) => style(l, c, e, g, 0.5, { m })
+const gunMetal = small(TEX.PIPE, [0.085, 0.088, 0.095], 0, 0.75, 0.35)
+const gunSteel = small(TEX.PIPE, [0.34, 0.35, 0.37], 0, 0.95, 0.85)
+const gunRust = small(TEX.RUST, [0.36, 0.25, 0.2], 0, 0.5)
+const polymer = small(TEX.RUBBER, [0.09, 0.092, 0.095], 0, 0.35)
+const walnut = small(TEX.WOOD, [0.27, 0.17, 0.115], 0, 0.6)
+const brass = small(TEX.PIPE, [0.7, 0.5, 0.22], 0, 1, 0.9)
+
+// trigger, guard and grip shared by the guns
+function grip(b, y, z, s = polymer, tilt = 0.24) {
+  b.at(0, y, z, { rx: tilt }, () => {
+    b.cube(0, -0.065, 0, 0.034, 0.15, 0.052, s)
+    for (let i = 0; i < 5; i++) b.cube(0, -0.02 - i * 0.022, 0, 0.037, 0.006, 0.046, gunMetal, 0.001)
+    b.cube(0, -0.143, 0, 0.038, 0.012, 0.058, gunMetal)
+  })
+  b.box(-0.007, y - 0.042, z - 0.1, 0.007, y - 0.036, z - 0.02, gunMetal, Infinity, true)
+  b.box(-0.007, y - 0.042, z - 0.104, 0.007, y + 0.01, z - 0.098, gunMetal, Infinity, true)
+  b.at(0, y - 0.012, z - 0.058, { rx: 0.3 }, () => b.cube(0, 0, 0, 0.008, 0.034, 0.009, gunSteel))
+}
+const rail = (b, y, z0, z1, w = 0.022) => {
+  b.box(-w / 2, y, z0, w / 2, y + 0.006, z1, gunMetal, Infinity, true)
+  for (let z = z0; z < z1 - 0.008; z += 0.018) b.box(-w / 2 - 0.002, y + 0.006, z, w / 2 + 0.002, y + 0.012, z + 0.01, gunMetal, Infinity, true)
+}
+const sight = (b, y, z, s = gunMetal) => {
+  for (const x of [-0.009, 0.009]) b.box(x - 0.003, y, z - 0.006, x + 0.003, y + 0.014, z + 0.006, s, Infinity, true)
+}
 
 // view models look down -z with the grip near the origin
 export const heldModels = {
   crowbar: model((b) => {
-    b.at(0, -0.04, -0.08, { rx: -1.05, rz: 0.35, s: 0.72 }, () => {
-      b.cyl(0, -0.2, 0, 0.022, 0.62, small(TEX.PIPE, [0.95, 0.2, 0.14]), { sides: 7 })
-      b.at(0, 0.62, 0, { rx: 1 }, () => b.cube(0, 0.06, 0, 0.05, 0.16, 0.03, gunSteel))
-      hand(b, 0, -0.08, 0.02, 0, 1.2)
+    b.at(0.01, -0.05, -0.06, { rx: -1.05, rz: 0.35, s: 0.8 }, () => {
+      const red = small(TEX.PAINT, [0.16, 0.02, 0.018], 0, 0.6)
+      b.cyl(0, -0.22, 0, 0.0135, 0.56, red, { sides: 6 })
+      finger(b, [[0, 0.55, 0], [0, 0.6, -0.012], [0, 0.63, -0.045], [0, 0.615, -0.085]], 0.0135, red)
+      for (const x of [-0.009, 0.009]) b.at(x, 0.6, -0.1, { rx: -0.5 }, () => b.cube(0, 0, 0, 0.012, 0.05, 0.009, gunSteel))
+      b.at(0, -0.24, 0.004, { rx: 0.2 }, () => b.cube(0, 0, 0, 0.034, 0.06, 0.01, gunSteel))
+      hand(b, 0, -0.08, 0, 0, 1.2)
     })
   }),
   welder: model((b) => {
-    barrel(b, 0.02, 0.055, 0.34, small(TEX.PLATE, [1, 0.6, 0.12]))
-    barrel(b, -0.32, 0.03, 0.2, gunSteel)
-    barrel(b, -0.52, 0.018, 0.05, small(TEX.PLATE, [0.4, 0.8, 1], 6))
-    b.cube(0, -0.11, 0.02, 0.05, 0.18, 0.07, gunMetal)
-    b.at(0.075, 0.01, -0.02, { rx: -Math.PI / 2 }, () => b.cyl(0, 0, 0, 0.032, 0.2, gunRust, { sides: 9 }))
-    hand(b, 0, -0.12, 0.03)
+    const body = small(TEX.PAINT, [0.36, 0.18, 0.025], 0, 0.6)
+    barrel(b, 0.04, 0.046, 0.24, body)
+    barrel(b, 0.06, 0.05, 0.03, gunMetal)
+    barrel(b, -0.19, 0.05, 0.02, gunMetal)
+    for (let i = 0; i < 5; i++) barrel(b, -0.225 - i * 0.022, 0.034 - i * 0.002, 0.012, gunMetal)
+    barrel(b, -0.21, 0.022, 0.24, gunSteel)
+    barrel(b, -0.45, 0.014, 0.05, brass)
+    barrel(b, -0.5, 0.01, 0.03, small(TEX.PLATE, [0.4, 0.8, 1], 6))
+    grip(b, -0.02, 0.03)
+    b.at(0.068, 0.012, 0.03, { rx: -Math.PI / 2 }, () => b.cyl(0, 0, 0, 0.026, 0.2, gunRust, { sides: 12 }))
+    finger(b, [[0.068, 0.012, 0.03], [0.06, -0.05, 0.09], [0.03, -0.11, 0.1]], 0.008, polymer)
+    b.cube(-0.044, 0.02, -0.06, 0.01, 0.03, 0.06, small(TEX.SCREEN, [0.3, 0.9, 1], 1.4))
+    hand(b, 0, -0.085, 0.045)
   }),
   scanner: model((b) => {
-    b.cube(0, 0.04, -0.1, 0.24, 0.17, 0.05, gunMetal)
-    b.cube(0, 0.045, -0.072, 0.2, 0.12, 0.01, small(TEX.SCREEN, [0.2, 0.9, 1], 3))
-    b.cyl(0.09, 0.12, -0.1, 0.008, 0.32, gunSteel, { sides: 5 })
-    b.cube(0.09, 0.33, -0.1, 0.03, 0.03, 0.03, small(TEX.PLATE, [0.2, 0.9, 1], 9))
-    hand(b, 0, -0.08, -0.06)
+    b.cube(0, 0.05, -0.1, 0.23, 0.16, 0.036, polymer)
+    b.cube(0, 0.055, -0.08, 0.186, 0.112, 0.008, gunMetal)
+    b.cube(0, 0.055, -0.0745, 0.17, 0.1, 0.004, small(TEX.SCREEN, [0.18, 0.62, 0.5], 1.6))
+    for (const x of [-0.115, 0.115]) b.cube(x, 0.05, -0.1, 0.014, 0.17, 0.046, small(TEX.PAINT, [0.5, 0.26, 0.04], 0, 0.4))
+    for (let i = 0; i < 4; i++) b.cube(-0.05 + i * 0.033, -0.02, -0.079, 0.018, 0.008, 0.006, gunSteel)
+    b.cyl(0.09, 0.125, -0.1, 0.006, 0.3, gunMetal, { sides: 6 })
+    b.cyl(0.09, 0.3, -0.1, 0.009, 0.32, small(TEX.PLATE, [1, 0.2, 0.1], 5), { sides: 8 })
+    b.cube(0, -0.075, -0.1, 0.036, 0.11, 0.034, polymer)
+    hand(b, 0, -0.085, -0.095)
   }),
   pistol: model((b) => {
-    b.cube(0, 0.03, -0.12, 0.05, 0.065, 0.3, gunMetal)
-    b.cube(0, 0.075, -0.1, 0.035, 0.02, 0.24, gunSteel)
-    barrel(b, -0.26, 0.016, 0.06, gunSteel, 0.035)
-    b.at(0, -0.07, 0.01, { rx: 0.25 }, () => b.cube(0, 0, 0, 0.042, 0.16, 0.06, gunRust))
-    b.cube(0, 0.1, -0.2, 0.01, 0.02, 0.01, small(TEX.PLATE, [0.3, 1, 0.4], 6))
-    hand(b, 0, -0.08, 0.02)
-    hand(b, -0.05, -0.1, -0.02, 0.5)
+    b.cube(0, 0.044, -0.105, 0.036, 0.042, 0.25, gunMetal)
+    b.cube(0, 0.014, -0.1, 0.031, 0.026, 0.21, polymer)
+    for (let i = 0; i < 6; i++) b.cube(0, 0.046, 0.004 - i * 0.009, 0.0385, 0.032, 0.004, gunSteel, 0.001)
+    b.cube(0.0185, 0.056, -0.1, 0.003, 0.016, 0.05, gunSteel, 0.001)
+    barrel(b, -0.225, 0.0125, 0.018, gunSteel, 0.044)
+    barrel(b, -0.2435, 0.008, 0.001, gunMetal, 0.044)
+    sight(b, 0.064, 0.01)
+    b.box(-0.003, 0.064, -0.222, 0.003, 0.077, -0.212, gunMetal, Infinity, true)
+    b.cube(0, 0.072, -0.211, 0.004, 0.004, 0.002, small(TEX.PLATE, [0.3, 1, 0.4], 4), 0)
+    b.cube(0, 0.052, 0.024, 0.01, 0.024, 0.012, gunSteel)
+    grip(b, 0.004, -0.002)
+    hand(b, 0.002, -0.062, 0.012, 0, 0.36)
+    hand(b, -0.022, -0.078, -0.012, 0.5, 0.42, -1)
   }),
   smg: model((b) => {
-    b.cube(0, 0.02, -0.14, 0.07, 0.1, 0.4, gunMetal)
-    barrel(b, -0.33, 0.026, 0.16, gunSteel, 0.03)
-    b.cube(0, -0.13, -0.18, 0.04, 0.24, 0.07, gunRust)
-    b.at(0, -0.09, 0.03, { rx: 0.25 }, () => b.cube(0, 0, 0, 0.045, 0.15, 0.06, gunMetal))
-    b.cube(0, 0.09, -0.16, 0.025, 0.03, 0.2, gunSteel)
-    b.cube(0.037, 0.03, -0.1, 0.006, 0.02, 0.12, small(TEX.PLATE, [1, 0.6, 0.1], 4))
-    hand(b, 0, -0.1, 0.04)
-    hand(b, -0.02, -0.08, -0.3, 0.4)
+    b.cube(0, 0.03, -0.14, 0.05, 0.07, 0.36, gunMetal)
+    b.cube(0, -0.012, -0.1, 0.042, 0.03, 0.24, polymer)
+    b.cube(0.0265, 0.038, -0.13, 0.003, 0.022, 0.08, gunSteel, 0.001)
+    barrel(b, -0.32, 0.024, 0.11, gunMetal, 0.03)
+    for (let i = 0; i < 5; i++) barrel(b, -0.332 - i * 0.02, 0.0258, 0.006, gunSteel, 0.03)
+    barrel(b, -0.43, 0.012, 0.05, gunSteel, 0.03)
+    b.at(0, -0.02, -0.19, { rx: -0.08 }, () => {
+      b.cube(0, -0.08, 0, 0.026, 0.19, 0.05, gunMetal)
+      for (let i = 0; i < 4; i++) b.cube(0, -0.04 - i * 0.03, 0, 0.0285, 0.006, 0.04, gunSteel, 0.001)
+    })
+    rail(b, 0.065, -0.28, 0.02)
+    sight(b, 0.077, 0.005)
+    b.box(-0.003, 0.077, -0.27, 0.003, 0.094, -0.26, gunMetal, Infinity, true)
+    for (const x of [-0.018, 0.018]) b.rod([x, 0.04, 0.04], [x, 0.03, 0.2], 0.005, gunSteel, 6)
+    b.cube(0, 0.01, 0.205, 0.05, 0.09, 0.012, polymer)
+    grip(b, -0.02, 0.03)
+    hand(b, 0.002, -0.086, 0.044, 0, 0.36)
+    hand(b, -0.004, -0.11, -0.19, 0.12, 0.3, -1)
   }),
   rifle: model((b) => {
-    b.cube(0, 0.02, -0.16, 0.07, 0.11, 0.48, gunMetal)
-    b.cube(0, 0.01, -0.48, 0.055, 0.07, 0.22, gunRust)
-    barrel(b, -0.58, 0.018, 0.24, gunSteel, 0.025)
-    b.at(0, -0.14, -0.2, { rx: -0.25 }, () => b.cube(0, 0, 0, 0.045, 0.22, 0.08, gunSteel))
-    b.at(0, -0.09, 0.03, { rx: 0.25 }, () => b.cube(0, 0, 0, 0.045, 0.15, 0.06, gunMetal))
-    b.cube(0, 0.11, -0.18, 0.04, 0.05, 0.16, gunMetal)
-    b.cube(0, 0.115, -0.264, 0.028, 0.034, 0.005, small(TEX.PLATE, [0.25, 0.9, 1], 4))
-    hand(b, 0, -0.1, 0.04)
-    hand(b, -0.02, -0.06, -0.46, 0.4)
+    b.cube(0, 0.03, -0.14, 0.046, 0.066, 0.36, gunMetal)
+    b.cube(0, -0.012, -0.1, 0.04, 0.036, 0.22, gunMetal)
+    b.cube(0.0245, 0.038, -0.12, 0.003, 0.02, 0.07, gunSteel, 0.001)
+    b.cube(0, 0.024, -0.43, 0.052, 0.056, 0.26, walnut)
+    for (let i = 0; i < 4; i++) b.cube(0, 0.024, -0.34 - i * 0.055, 0.054, 0.012, 0.03, gunMetal, 0.002)
+    barrel(b, -0.55, 0.012, 0.24, gunSteel, 0.032)
+    barrel(b, -0.55, 0.008, 0.12, gunMetal, 0.056)
+    barrel(b, -0.76, 0.0175, 0.06, gunMetal, 0.032)
+    b.box(-0.003, 0.044, -0.7, 0.003, 0.09, -0.688, gunMetal, Infinity, true)
+    // curved magazine
+    let [my, mz] = [-0.03, -0.2]
+    for (let i = 0; i < 4; i++) {
+      const a = -0.1 - i * 0.14
+      b.at(0, my, mz, { rx: a }, () => b.cube(0, -0.03, 0, 0.028, 0.066, 0.056, gunMetal))
+      my -= Math.cos(a) * 0.052
+      mz += Math.sin(a) * 0.052
+    }
+    rail(b, 0.063, -0.3, 0.02)
+    // red dot sight
+    b.cube(0, 0.082, -0.13, 0.034, 0.012, 0.07, gunMetal)
+    for (const x of [-0.019, 0.019]) b.box(x - 0.0025, 0.086, -0.16, x + 0.0025, 0.13, -0.14, gunMetal, Infinity, true)
+    b.box(-0.0215, 0.128, -0.16, 0.0215, 0.133, -0.14, gunMetal, Infinity, true)
+    b.cube(0, 0.108, -0.15, 0.003, 0.003, 0.001, small(TEX.PLATE, [1, 0.1, 0.05], 8), 0)
+    b.at(0, 0.012, 0.13, { rx: 0.09 }, () => {
+      b.cube(0, 0, 0, 0.036, 0.07, 0.2, walnut)
+      b.cube(0, -0.008, 0.105, 0.04, 0.1, 0.014, polymer)
+    })
+    grip(b, -0.02, 0.03)
+    hand(b, 0.002, -0.086, 0.044, 0, 0.36)
+    hand(b, -0.004, -0.026, -0.42, 0.1, 0.9, -1)
   }),
   shotgun: model((b) => {
-    b.cube(0, 0.01, -0.08, 0.08, 0.11, 0.34, gunRust)
-    for (const x of [-0.024, 0.024]) barrel(b, -0.22, 0.026, 0.52, gunSteel, 0.03, x)
-    b.cube(0, -0.035, -0.45, 0.075, 0.06, 0.2, small(TEX.PLATE, [0.75, 0.4, 0.15]))
-    b.at(0, -0.08, 0.05, { rx: 0.35 }, () => b.cube(0, 0, 0, 0.05, 0.15, 0.07, gunMetal))
-    hand(b, 0, -0.09, 0.05)
-    hand(b, -0.02, -0.08, -0.44, 0.4)
+    b.cube(0, 0.026, -0.07, 0.052, 0.078, 0.25, gunMetal)
+    b.cube(0.0275, 0.04, -0.07, 0.003, 0.024, 0.08, gunSteel, 0.001)
+    barrel(b, -0.18, 0.0185, 0.52, gunMetal, 0.046)
+    barrel(b, -0.701, 0.013, 0.001, small(TEX.RUBBER, [0.02, 0.02, 0.02], 0, 0), 0.046)
+    barrel(b, -0.18, 0.016, 0.44, gunSteel, 0.008)
+    b.box(-0.022, 0, -0.6, 0.022, 0.062, -0.585, gunMetal, Infinity, true)
+    b.cube(0, 0.068, -0.68, 0.005, 0.01, 0.01, brass)
+    b.cube(0, 0.004, -0.4, 0.05, 0.048, 0.17, walnut)
+    for (let i = 0; i < 6; i++) b.cube(0, 0.004, -0.34 - i * 0.024, 0.053, 0.04, 0.007, gunMetal, 0.002)
+    // spare shells on the side
+    for (let i = 0; i < 4; i++) {
+      b.at(-0.034, 0.028, -0.14 + i * 0.026, {}, () => {
+        b.cyl(0, -0.018, 0, 0.009, 0.028, small(TEX.PAINT, [0.42, 0.05, 0.04], 0, 0.6), { sides: 8 })
+        b.cyl(0, -0.026, 0, 0.0095, -0.016, brass, { sides: 8 })
+      })
+    }
+    b.at(0, -0.012, 0.15, { rx: 0.22 }, () => {
+      b.cube(0, 0, 0, 0.038, 0.066, 0.24, walnut)
+      b.cube(0, -0.006, 0.124, 0.04, 0.098, 0.014, polymer)
+    })
+    grip(b, -0.012, 0.035, walnut, 0.4)
+    hand(b, 0.002, -0.072, 0.056, 0, 0.5)
+    hand(b, -0.004, -0.03, -0.4, 0.1, 0.9, -1)
   }),
   rpg: model((b) => {
-    barrel(b, 0.35, 0.075, 0.95, small(TEX.PLATE, [0.36, 0.42, 0.32]), 0.06)
-    barrel(b, -0.52, 0.095, 0.08, small(TEX.HAZARD, [1, 1, 1]), 0.06)
-    b.at(0, 0.06, -0.6, { rx: -Math.PI / 2 }, () => b.cyl(0, 0, 0, 0.065, 0.2, small(TEX.PLATE, [1, 0.35, 0.1], 0.5), { sides: 9, r1: 0.01 }))
-    b.cube(0, -0.08, -0.05, 0.05, 0.16, 0.06, gunMetal)
-    b.cube(-0.08, 0.15, -0.2, 0.05, 0.08, 0.1, gunMetal)
-    hand(b, 0, -0.09, -0.03)
-    hand(b, -0.02, -0.04, -0.4, 0.4)
+    const green = small(TEX.PAINT, [0.09, 0.11, 0.065], 0, 0.35)
+    barrel(b, 0.35, 0.056, 0.86, green, 0.07)
+    barrel(b, 0.42, 0.075, 0.09, gunMetal, 0.07)
+    for (const z of [0.2, -0.12, -0.44]) barrel(b, z, 0.0595, 0.03, gunMetal, 0.07)
+    b.cube(0, 0.07, 0.06, 0.13, 0.13, 0.18, walnut, 0.03)
+    const tip = small(TEX.PAINT, [0.14, 0.16, 0.08], 0, 0.4)
+    b.at(0, 0.07, -0.5, { rx: -Math.PI / 2 }, () => {
+      b.cyl(0, 0, 0, 0.042, 0.07, tip, { sides: 14, r1: 0.082 })
+      b.cyl(0, 0.07, 0, 0.082, 0.13, tip, { sides: 14 })
+      b.cyl(0, 0.13, 0, 0.082, 0.34, tip, { sides: 14, r1: 0.016 })
+      b.cyl(0, 0.34, 0, 0.016, 0.37, brass, { sides: 10 })
+      b.cyl(0, 0.09, 0, 0.0828, 0.1, small(TEX.PAINT, [0.6, 0.42, 0.05], 0, 0.4), { sides: 14 })
+    })
+    b.cube(-0.066, 0.15, -0.16, 0.03, 0.05, 0.12, gunMetal)
+    b.cube(-0.066, 0.15, -0.0985, 0.02, 0.03, 0.002, small(TEX.PLATE, [0.2, 0.5, 0.4], 0.8), 0)
+    grip(b, 0.012, -0.03)
+    grip(b, 0.012, -0.32, walnut)
+    hand(b, 0.002, -0.052, -0.016, 0, 0.36)
+    hand(b, -0.002, -0.052, -0.306, 0.1, 0.36, -1)
   }),
   water: model((b) => {
-    b.cyl(0, -0.06, -0.1, 0.036, 0.12, small(TEX.PLATE, [0.2, 0.5, 0.85], 0.1, 1), { sides: 10 })
-    b.cyl(0, 0.12, -0.1, 0.036, 0.16, small(TEX.PLATE, [0.2, 0.5, 0.85], 0.1, 1), { sides: 10, r1: 0.015 })
+    b.cyl(0, -0.06, -0.1, 0.031, 0.12, small(TEX.PAINT, [0.1, 0.24, 0.38], 0, 1), { sides: 14 })
+    b.cyl(0, 0.02, -0.1, 0.0318, 0.09, small(TEX.PLATE, [0.6, 0.6, 0.56]), { sides: 14 })
+    b.cyl(0, 0.12, -0.1, 0.031, 0.16, small(TEX.PAINT, [0.1, 0.24, 0.38], 0, 1), { sides: 14, r1: 0.013 })
     b.cyl(0, 0.16, -0.1, 0.018, 0.185, small(TEX.PLATE, [0.85, 0.85, 0.8]), { sides: 8 })
     hand(b, 0.01, -0.03, -0.05)
   }),
   food: model((b) => {
-    b.cyl(0, -0.04, -0.1, 0.05, 0.09, gunSteel, { sides: 12 })
-    b.cyl(0, -0.015, -0.1, 0.052, 0.065, small(TEX.PLATE, [0.75, 0.4, 0.12]), { sides: 12 })
+    b.cyl(0, -0.04, -0.1, 0.05, 0.09, gunSteel, { sides: 16 })
+    b.cyl(0, -0.015, -0.1, 0.052, 0.065, small(TEX.PAINT, [0.5, 0.2, 0.07], 0, 0.5), { sides: 16 })
     hand(b, 0.01, -0.04, -0.05)
   }),
   medkit: model((b) => {
-    b.cube(0, 0.04, -0.12, 0.2, 0.13, 0.08, small(TEX.PLATE, [0.7, 0.13, 0.1]))
+    b.cube(0, 0.04, -0.12, 0.2, 0.13, 0.08, small(TEX.PAINT, [0.24, 0.028, 0.026], 0, 0.5))
     b.cube(0, 0.04, -0.078, 0.022, 0.08, 0.006, small(TEX.PLATE, [0.9, 0.9, 0.88]))
     b.cube(0, 0.04, -0.077, 0.08, 0.022, 0.006, small(TEX.PLATE, [0.9, 0.9, 0.88]))
     hand(b, 0.01, -0.06, -0.07)
@@ -376,13 +507,16 @@ export const heldModels = {
     hand(b, 0.01, -0.05, -0.06)
   }),
   tool: model((b) => {
-    b.cube(0, 0.02, -0.1, 0.09, 0.1, 0.2, small(TEX.PLATE, [0.95, 0.65, 0.12]))
-    barrel(b, -0.2, 0.03, 0.12, gunSteel, 0.02)
-    b.cube(0, 0.08, -0.08, 0.06, 0.03, 0.08, small(TEX.PLATE, [0.2, 0.9, 1], 5))
-    b.cube(0, -0.08, 0, 0.045, 0.14, 0.06, gunMetal)
-    hand(b, 0, -0.1, 0.02)
+    b.cube(0, 0.03, -0.09, 0.062, 0.076, 0.2, small(TEX.PAINT, [0.36, 0.2, 0.025], 0, 0.5))
+    b.cube(0, 0.03, -0.196, 0.05, 0.06, 0.02, gunMetal)
+    barrel(b, -0.2, 0.02, 0.06, gunMetal, 0.03)
+    barrel(b, -0.26, 0.009, 0.1, gunSteel, 0.03)
+    for (let i = 0; i < 4; i++) b.cube(0, 0.03, 0.002 - i * 0.012, 0.065, 0.05, 0.005, gunMetal, 0.001)
+    b.cube(0, -0.15, 0.03, 0.056, 0.05, 0.1, gunMetal)
+    grip(b, 0, 0.012)
+    hand(b, 0.002, -0.066, 0.026, 0, 0.36)
   }),
   hands: model((b) => {
-    hand(b, 0.02, -0.08, -0.02, 0.15)
+    hand(b, 0.05, -0.13, -0.02, 0.2, 0.6)
   }),
 }

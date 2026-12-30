@@ -11,6 +11,16 @@ npm run dev
 
 `npm run build` menghasilkan situs statis di `dist/`. Setiap push ke `main` di-deploy oleh Vercel memakai `vercel.json`.
 
+## Grafis
+
+Satu hari di dalam game berjalan 16 menit, lengkap dengan bayangan matahari, senja, dan lampu kota malam. Preset di menu:
+
+| Preset | Isi |
+| --- | --- |
+| rendah | tanpa pascaproses, bayangan statis, resolusi render diturunkan |
+| sedang | normal map, bloom, gradasi warna, aspal basah |
+| tinggi | tambahan MSAA, bayangan halus, sorot cahaya matahari, jarak muat lebih jauh |
+
 ## Kontrol
 
 | Tombol | Aksi |

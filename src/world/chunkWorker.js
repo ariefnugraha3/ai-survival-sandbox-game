@@ -1,6 +1,6 @@
 import { WORLD } from './grid.js'
 import { generateLayout } from './layout.js'
-import { buildChunk } from './mesher.js'
+import { buildChunk, buildFar } from './mesher.js'
 import { createRegion } from './region.js'
 
 let region = null
@@ -18,7 +18,7 @@ self.onmessage = ({ data }) => {
     region = createRegion(data.seed, data.epoch)
     cache = new Map()
   }
-  const mesh = buildChunk(getLayout, data.cx, data.cz)
-  const buffers = [...Object.values(mesh.solid), ...Object.values(mesh.glow)].map((a) => a.buffer)
+  const mesh = data.far ? buildFar(getLayout) : buildChunk(getLayout, data.cx, data.cz)
+  const buffers = [...Object.values(mesh.solid), ...Object.values(mesh.glow)].filter(Boolean).map((a) => a.buffer)
   self.postMessage({ ...data, ...mesh }, buffers)
 }

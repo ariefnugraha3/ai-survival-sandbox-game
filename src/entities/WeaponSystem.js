@@ -21,7 +21,7 @@ export class WeaponSystem {
     this.g = g
     this.mags = {}
     this.self = new THREE.Vector3()
-    const material = createSolidMaterial(g.quality, this.self)
+    const material = createSolidMaterial(this.self)
     this.holder = new THREE.Group()
     this.models = {}
     for (const [id, make] of Object.entries(heldModels)) {
@@ -305,6 +305,9 @@ export class WeaponSystem {
       camera.updateProjectionMatrix()
     }
     g.world.lightAt(player.eye.x, player.eye.y, player.eye.z, dir)
-    this.self.lerp(dir.multiplyScalar(0.55).addScalar(g.state.flashlightOn ? 0.28 : 0.045), Math.min(1, dt * 6))
+    // indoors the lamps always burn, outside the shader follows the street lamps
+    if (dir.x > 8) dir.x -= 16
+    const night = g.daylight.night
+    this.self.lerp(dir.multiplyScalar(0.5).addScalar(night * (g.state.flashlightOn ? 0.2 : 0.03)), Math.min(1, dt * 6))
   }
 }

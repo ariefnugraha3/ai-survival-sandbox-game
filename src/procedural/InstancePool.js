@@ -38,6 +38,7 @@ export class InstancePool {
     this.mesh.count = this.count
     this.mesh.visible = this.count > 0
     this.mesh.instanceMatrix.needsUpdate = true
+    this.changed = true
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
   }
 }

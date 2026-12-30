@@ -26,6 +26,7 @@ export class Robot {
     this.home = { x, z }
     this.lost = 0
     this.hurt = 0
+    this.lift = 0
   }
 
   get fly() {

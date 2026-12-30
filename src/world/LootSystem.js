@@ -51,7 +51,7 @@ export class LootSystem {
 
   attach(o) {
     const { size } = LOOT[o.t]
-    o.y = this.g.build?.floorAt(o.x, o.z) ?? 0
+    o.y = this.g.build?.floorAt(o.x, o.z) || this.g.world.groundAt(o.x, o.z)
     if (size) {
       const turned = Math.abs(Math.sin(o.yaw)) > 0.7
       const [w, h, d] = [turned ? size[2] : size[0], size[1], turned ? size[0] : size[2]]
