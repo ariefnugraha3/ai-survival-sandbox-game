@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Survival sandbox first-person di dalam kota pabrik otomatis yang terus bergeser." />
+    <meta name="theme-color" content="#0a0d10" />
+    <title>Scrap-Tech Ruin</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230c1013'/%3E%3Cpath d='M16 5l3 5 6-1-1 6 5 3-5 3 1 6-6-1-3 5-3-5-6 1 1-6-5-3 5-3-1-6 6 1z' fill='%23ffa53a'/%3E%3Ccircle cx='16' cy='17' r='4' fill='%230c1013'/%3E%3C/svg%3E" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0d10; user-select: none; }
+      #world, #hud, #vignette { position: fixed; inset: 0; }
+      #world { width: 100%; height: 100%; display: block; }
+      #vignette { pointer-events: none; background: radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.5) 100%); }
+      #hud { pointer-events: none; }
+      #hud canvas { display: block; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #ffb95e; font: 20px Bahnschrift, 'Arial Narrow', sans-serif; }
+    </style>
+  </head>
+  <body>
+    <canvas id="world"></canvas>
+    <div id="vignette"></div>
+    <div id="hud"></div>
+    <div id="boot">Menyalakan pabrik...</div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

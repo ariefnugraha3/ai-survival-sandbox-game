@@ -1,0 +1,347 @@
+import * as THREE from 'three'
+import { DISTRICTS } from '../data/districts.js'
+import { createGlowMaterial, createSolidMaterial, toGeometry, toGlowGeometry } from '../procedural/materials.js'
+import { rayBox } from './collision.js'
+import { CELL, CHUNK, CHUNK_M, LEVEL_H, SIZE, WORLD, cellMid, toCell, toChunk } from './grid.js'
+import { generateLayout } from './layout.js'
+import { createRegion } from './region.js'
+
+export const FLY_HEIGHT = 4
+const BLOCK_FLY = 3.4
+
+export const EDGE_WEST = 0
+export const EDGE_NORTH = 1
+const edgeKey = (gx, gz, side) => (gz * SIZE + gx) * 2 + side
+
+export class World {
+  constructor(scene, quality) {
+    this.scene = scene
+    this.radius = quality.radius
+    this.material = createSolidMaterial(quality)
+    // instanced meshes get their own copy, sharing one makes three.js re-check the program on every draw
+    this.propMaterial = createSolidMaterial(quality)
+    this.glow = createGlowMaterial()
+    this.chunks = new Map()
+    this.layouts = new Array(WORLD * WORLD)
+    this.heights = new Float32Array(SIZE * SIZE)
+    this.roofs = new Uint8Array(SIZE * SIZE)
+    this.dynamic = new Map()
+    this.edges = new Map()
+    this.blocked = new Map()
+    this.ready = []
+    this.pending = new Set()
+    this.onLayout = null
+    this.pool = Array.from({ length: 256 }, () => ({}))
+    this.found = []
+    this.worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' })
+    this.worker.onmessage = ({ data }) => this.ready.push(data)
+  }
+
+  // buildings survive a shift, everything generated does not
+  setRegion(seed, epoch) {
+    this.region = createRegion(seed, epoch)
+    this.layouts.fill(undefined)
+    this.pending.clear()
+    this.ready.length = 0
+    this.center = null
+  }
+
+  clearDynamic() {
+    this.dynamic.clear()
+    this.edges.clear()
+    this.blocked.clear()
+  }
+
+  layout(cx, cz) {
+    if (cx < 0 || cz < 0 || cx >= WORLD || cz >= WORLD) return null
+    const id = cz * WORLD + cx
+    if (this.layouts[id]) return this.layouts[id]
+    const L = generateLayout(this.region, cx, cz)
+    this.layouts[id] = L
+    for (let z = 0; z < CHUNK; z++) {
+      for (let x = 0; x < CHUNK; x++) {
+        const i = (cz * CHUNK + z) * SIZE + cx * CHUNK + x
+        this.heights[i] = L.h[z * CHUNK + x]
+        this.roofs[i] = L.roof[z * CHUNK + x]
+      }
+    }
+    L.cells = new Map()
+    for (const b of L.boxes) {
+      const w = { x0: b.x0 + cx * CHUNK_M, x1: b.x1 + cx * CHUNK_M, y0: b.y0, y1: b.y1, z0: b.z0 + cz * CHUNK_M, z1: b.z1 + cz * CHUNK_M }
+      this.eachCell(w, (i) => (L.cells.has(i) ? L.cells.get(i).push(w) : L.cells.set(i, [w])))
+    }
+    return L
+  }
+
+  layoutAt(gx, gz) {
+    return this.layout(Math.floor(gx / CHUNK), Math.floor(gz / CHUNK))
+  }
+
+  height(gx, gz) {
+    if (gx < 0 || gz < 0 || gx >= SIZE || gz >= SIZE) return 99
+    if (!this.layouts[((gz / CHUNK) | 0) * WORLD + ((gx / CHUNK) | 0)]) this.layoutAt(gx, gz)
+    return this.heights[gz * SIZE + gx]
+  }
+
+  roofed(gx, gz) {
+    return this.height(gx, gz) < 99 && this.roofs[gz * SIZE + gx] === 1
+  }
+
+  district(x, z) {
+    return this.region.district(toChunk(x), toChunk(z))
+  }
+
+  // 0 outside, 1 deep inside a gas chunk
+  gasAt(x, z) {
+    const cx = toChunk(x)
+    const cz = toChunk(z)
+    if (cx < 0 || cz < 0 || cx >= WORLD || cz >= WORLD || !this.region.gas(cx, cz)) return 0
+    const lx = x - cx * CHUNK_M
+    const lz = z - cz * CHUNK_M
+    let edge = 99
+    if (!this.region.gas(cx - 1, cz)) edge = Math.min(edge, lx)
+    if (!this.region.gas(cx + 1, cz)) edge = Math.min(edge, CHUNK_M - lx)
+    if (!this.region.gas(cx, cz - 1)) edge = Math.min(edge, lz)
+    if (!this.region.gas(cx, cz + 1)) edge = Math.min(edge, CHUNK_M - lz)
+    return Math.min(1, edge / 5)
+  }
+
+  lightAt(x, y, z, out) {
+    out.set(0, 0, 0)
+    const cx = toChunk(x)
+    const cz = toChunk(z)
+    for (let j = cz - 1; j <= cz + 1; j++) {
+      for (let i = cx - 1; i <= cx + 1; i++) {
+        const L = this.layout(i, j)
+        if (!L) continue
+        for (const l of L.lamps) {
+          const dx = l.x + i * CHUNK_M - x
+          const dy = l.y - y
+          const dz = l.z + j * CHUNK_M - z
+          const d = (dx * dx + dy * dy + dz * dz) / (l.r * l.r)
+          if (d >= 1) continue
+          const k = (1 - d) * (1 - d) * 0.9
+          out.x += l.c[0] * k
+          out.y += l.c[1] * k
+          out.z += l.c[2] * k
+        }
+      }
+    }
+    return out
+  }
+
+  eachCell(b, fn) {
+    const x1 = toCell(b.x1 - 1e-4)
+    const z1 = toCell(b.z1 - 1e-4)
+    for (let z = toCell(b.z0 + 1e-4); z <= z1; z++) for (let x = toCell(b.x0 + 1e-4); x <= x1; x++) fn(z * SIZE + x)
+  }
+
+  addBox(b) {
+    this.eachCell(b, (i) => (this.dynamic.has(i) ? this.dynamic.get(i).push(b) : this.dynamic.set(i, [b])))
+  }
+
+  removeBox(b) {
+    this.eachCell(b, (i) => {
+      const list = this.dynamic.get(i)
+      const at = list?.indexOf(b) ?? -1
+      if (at >= 0) list.splice(at, 1)
+    })
+  }
+
+  // edge rule: { ground, fly } booleans plus an optional walking cost
+  setEdge(gx, gz, side, rule) {
+    rule ? this.edges.set(edgeKey(gx, gz, side), rule) : this.edges.delete(edgeKey(gx, gz, side))
+  }
+
+  edgeBetween(ax, az, bx, bz) {
+    if (ax !== bx) return this.edges.get(edgeKey(Math.max(ax, bx), az, EDGE_WEST))
+    return this.edges.get(edgeKey(ax, Math.max(az, bz), EDGE_NORTH))
+  }
+
+  setBlocked(gx, gz, on) {
+    on ? this.blocked.set(gz * SIZE + gx, true) : this.blocked.delete(gz * SIZE + gx)
+  }
+
+  open(gx, gz, fly) {
+    const h = this.height(gx, gz)
+    if (fly) return h < BLOCK_FLY && !this.roofs[gz * SIZE + gx]
+    return h === 0 && !this.blocked.has(gz * SIZE + gx)
+  }
+
+  // cost of a straight step to a neighbour cell, 0 when impossible
+  stepCost(ax, az, bx, bz, fly) {
+    if (!this.open(bx, bz, fly)) return 0
+    const e = this.edges.size ? this.edgeBetween(ax, az, bx, bz) : null
+    if (!e) return 1
+    return fly ? (e.fly ? 0 : 1) : e.ground ? 0 : e.cost ?? 1
+  }
+
+  boxesIn(gx, gz, out) {
+    if (gx < 0 || gz < 0 || gx >= SIZE || gz >= SIZE) return
+    const h = this.height(gx, gz)
+    const i = gz * SIZE + gx
+    if (h > 0) {
+      const b = this.pool[this.used++ % 256]
+      b.x0 = gx * CELL
+      b.x1 = b.x0 + CELL
+      b.z0 = gz * CELL
+      b.z1 = b.z0 + CELL
+      b.y0 = 0
+      b.y1 = h
+      b.owner = undefined
+      out.push(b)
+    }
+    const fixed = this.layouts[((gz / CHUNK) | 0) * WORLD + ((gx / CHUNK) | 0)].cells.get(i)
+    if (fixed) for (const b of fixed) out.push(b)
+    const moving = this.dynamic.get(i)
+    if (moving) for (const b of moving) out.push(b)
+  }
+
+  query(x, z, r) {
+    this.found.length = 0
+    this.used = 0
+    for (let gz = toCell(z - r); gz <= toCell(z + r); gz++) for (let gx = toCell(x - r); gx <= toCell(x + r); gx++) this.boxesIn(gx, gz, this.found)
+    return this.found
+  }
+
+  // walks the grid cell by cell, far cheaper than testing meshes
+  raycast(o, d, max) {
+    let best = max
+    let box = null
+    let ground = false
+    if (d.y < 0 && -o.y / d.y < best) {
+      best = -o.y / d.y
+      ground = true
+    }
+    let gx = toCell(o.x)
+    let gz = toCell(o.z)
+    const sx = d.x > 0 ? 1 : -1
+    const sz = d.z > 0 ? 1 : -1
+    const dx = Math.abs(CELL / (d.x || 1e-9))
+    const dz = Math.abs(CELL / (d.z || 1e-9))
+    let tx = ((d.x > 0 ? (gx + 1) * CELL - o.x : o.x - gx * CELL) / CELL) * dx
+    let tz = ((d.z > 0 ? (gz + 1) * CELL - o.z : o.z - gz * CELL) / CELL) * dz
+    let t = 0
+    const list = []
+    while (t <= best) {
+      list.length = 0
+      this.used = 0
+      this.boxesIn(gx, gz, list)
+      for (const b of list) {
+        const hit = rayBox(o, d, b)
+        if (hit >= 0 && hit < best) {
+          best = hit
+          box = { ...b, ref: b }
+          ground = false
+        }
+      }
+      if (gx < 0 || gz < 0 || gx >= SIZE || gz >= SIZE) break
+      if (tx < tz) {
+        t = tx
+        tx += dx
+        gx += sx
+      } else {
+        t = tz
+        tz += dz
+        gz += sz
+      }
+    }
+    return { t: best, hit: ground || !!box, ground, box, owner: box?.owner }
+  }
+
+  sees(a, b) {
+    const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }
+    const len = Math.hypot(d.x, d.y, d.z)
+    if (len < 0.01) return true
+    d.x /= len
+    d.y /= len
+    d.z /= len
+    return this.raycast(a, d, len - 0.05).t >= len - 0.06
+  }
+
+  // nearest walkable cell centre, spiralling outwards
+  freeNear(x, z, max = 12) {
+    const gx = toCell(x)
+    const gz = toCell(z)
+    for (let r = 0; r <= max; r++) {
+      for (let j = -r; j <= r; j++) {
+        for (let i = -r; i <= r; i++) {
+          if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue
+          const L = this.layoutAt(gx + i, gz + j)
+          if (!L || !this.open(gx + i, gz + j, false)) continue
+          if (L.reach[((gz + j) % CHUNK) * CHUNK + ((gx + i) % CHUNK)]) return { x: cellMid(gx + i), z: cellMid(gz + j) }
+        }
+      }
+    }
+    return { x, z }
+  }
+
+  update(x, z) {
+    const cx = toChunk(x)
+    const cz = toChunk(z)
+    if (this.center !== cz * WORLD + cx) {
+      this.center = cz * WORLD + cx
+      const want = []
+      for (let j = -this.radius; j <= this.radius; j++) for (let i = -this.radius; i <= this.radius; i++) if (this.layout(cx + i, cz + j)) want.push([i * i + j * j, cx + i, cz + j])
+      want.sort((a, b) => a[0] - b[0])
+      const { seed, epoch } = this.region
+      for (const [, x1, z1] of want) {
+        const id = z1 * WORLD + x1
+        if (this.pending.has(id) || this.chunks.get(id)?.epoch === epoch) continue
+        this.pending.add(id)
+        this.worker.postMessage({ seed, epoch, cx: x1, cz: z1 })
+      }
+      for (const [id, chunk] of this.chunks) {
+        if (Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) > this.radius + 1) this.drop(id)
+      }
+      this.onLayout?.(cx, cz)
+    }
+    // one upload per frame avoids hitches on weak gpus
+    const data = this.ready.shift()
+    if (data) this.install(data)
+  }
+
+  install(data) {
+    if (data.seed !== this.region.seed || data.epoch !== this.region.epoch) return
+    const id = data.cz * WORLD + data.cx
+    this.pending.delete(id)
+    this.drop(id)
+    const geometry = toGeometry(data.solid)
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(CHUNK_M / 2, data.top / 2, CHUNK_M / 2), Math.hypot(CHUNK_M * 0.72, data.top / 2))
+    const mesh = new THREE.Mesh(geometry, this.material)
+    const group = [mesh]
+    if (data.glow.idx.length) {
+      const glow = new THREE.Mesh(toGlowGeometry(data.glow), this.glow)
+      glow.geometry.boundingSphere = geometry.boundingSphere
+      glow.renderOrder = 4
+      group.push(glow)
+    }
+    for (const m of group) {
+      m.position.set(data.cx * CHUNK_M, 0, data.cz * CHUNK_M)
+      m.updateMatrix()
+      m.matrixAutoUpdate = false
+      this.scene.add(m)
+    }
+    this.chunks.set(id, { cx: data.cx, cz: data.cz, epoch: data.epoch, group })
+  }
+
+  drop(id) {
+    const chunk = this.chunks.get(id)
+    if (!chunk) return
+    for (const m of chunk.group) {
+      this.scene.remove(m)
+      m.geometry.dispose()
+    }
+    this.chunks.delete(id)
+  }
+
+  get loading() {
+    return this.pending.size
+  }
+
+  name(x, z) {
+    return DISTRICTS[this.district(x, z)].name
+  }
+}
+
+export { LEVEL_H }
