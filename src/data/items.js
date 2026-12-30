@@ -38,7 +38,7 @@ export const ITEMS = {
   window: build('Jendela', '#8ab0c0', 'window', 'Celah tembak berjeruji.'),
   stairs: build('Tangga', '#8d949a', 'stairs', 'Naik ke lantai berikutnya.'),
   fence: build('Pagar', '#9a8d5a', 'fence', 'Memperlambat bot pembersih.'),
-  turret: build('AutoTurret', '#d6a13a', 'turret', 'Menembak robot dalam sudut 180 derajat di depannya.'),
+  turret: build('AutoTurret', '#d6a13a', 'turret', 'Menembak robot dalam sudut 180 derajat di depannya, dan ke segala arah dalam jarak 9 m.'),
   workbench: build('Workbench', '#b07a4a', 'bench', 'Untuk merakit peluru, senjata, dan equipment.'),
   generator: build('Generator Utama', '#ff9c3a', 'generator', 'Zona aman, lampu, dan pengisian daya. Bising.'),
   emp: build('EMP Trap', '#5ab0ff', 'emp', 'Melumpuhkan drone di sekitarnya selama 6 detik.'),

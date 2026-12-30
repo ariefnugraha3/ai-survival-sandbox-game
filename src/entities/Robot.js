@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { findPath } from '../world/Pathfinder.js'
-import { toCell } from '../world/grid.js'
+import { SIZE, toCell } from '../world/grid.js'
+
+// stopping distance in front of a turret, clears its cell even on the diagonal
+const BESIDE = 2.2
 
 const turnTo = (from, to, max) => {
   const d = Math.atan2(Math.sin(to - from), Math.cos(to - from))
@@ -128,6 +131,12 @@ export class Robot {
     if (this.state === 'chase' || this.stun > 0) return
     if (this.raid && !near) return
     this.seen = { x, z }
+    // stop beside a turret that gave itself away, inside its cell every line of fire is blocked
+    if (!this.fly && this.g.world.blocked.has(toCell(z) * SIZE + toCell(x))) {
+      const d = Math.hypot(this.pos.x - x, this.pos.z - z)
+      const k = Math.min(1, BESIDE / (d || 1))
+      this.seen = { x: x + (this.pos.x - x) * k, z: z + (this.pos.z - z) * k }
+    }
     if (near) return this.engage()
     this.state = 'search'
     this.searchTime = 14

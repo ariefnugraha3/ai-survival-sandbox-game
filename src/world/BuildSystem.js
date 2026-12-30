@@ -11,7 +11,7 @@ const EDGE_TYPES = new Set(['wall', 'door', 'window', 'fence'])
 const SOLID_CELL = new Set(['stairs', 'turret', 'workbench', 'generator'])
 const FLOOR_TOP = 0.14
 const MAX_LEVEL = 3
-const TURRET = { range: 22, damage: 13, delay: 0.4, turn: 5 }
+const TURRET = { range: 22, close: 9, damage: 13, delay: 0.4, turn: 5 }
 
 // collider parts in local space: x0, y0, z0, x1, y1, z1
 const PARTS = {
@@ -318,9 +318,10 @@ export class BuildSystem {
         const dx = e.pos.x - t.x
         const dz = e.pos.z - t.z
         const d = Math.hypot(dx, dz)
-        // only the half circle in front of the mount
-        if (d > best || (dx * Math.sin(t.yaw) + dz * Math.cos(t.yaw)) / (d || 1) < 0) continue
-        if (!this.g.world.sees(muzzle.set(t.x + (dx / d) * 0.6, t.y + 1.45, t.z + (dz / d) * 0.6), e.center)) continue
+        // far out only the half circle in front of the mount, up close all around
+        if (d > best || (d > TURRET.close && dx * Math.sin(t.yaw) + dz * Math.cos(t.yaw) < 0)) continue
+        // a robot pushed right up against the turret sits inside its own collider
+        if (d > 1 && !this.g.world.sees(muzzle.set(t.x + (dx / d) * 0.6, t.y + 1.45, t.z + (dz / d) * 0.6), e.center)) continue
         best = d
         t.target = e
       }
