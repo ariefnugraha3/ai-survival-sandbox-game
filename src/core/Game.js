@@ -92,7 +92,7 @@ export class Game {
     this.cycle = new CityShift(this)
     this.interaction = new Interaction(this)
     this.objectives = new Objectives(this)
-    this.governor = new Governor(this.renderer, { onScale: () => this.fit(), onTier: () => this.stepDown() })
+    this.governor = new Governor(this.renderer, { onEdges: () => this.easeEdges(), onScale: () => this.fit(), onTier: () => this.stepDown() })
     this.world.onLayout = (cx, cz) => {
       this.loot.sync(cx, cz)
       this.hazards.sync(cx, cz)
@@ -115,6 +115,7 @@ export class Game {
     this.quality = this.world.quality = quality
     setupMaterials(quality)
     if (!quality.post) this.post?.dispose()
+    if (quality.post && this.post) this.post.tune(quality)
     this.post = quality.post ? this.post ?? new Post(this.renderer, quality) : null
     this.shadow.tune(quality)
     this.daylight.step = quality.sunStep
@@ -123,6 +124,13 @@ export class Game {
     if (old.radius !== quality.radius) this.world.center = null
     this.governor.reset(quality)
     this.fit()
+  }
+
+  // smooths edges in the last pass instead of drawing every pixel four times
+  easeEdges() {
+    if (!this.post?.main.samples) return false
+    this.post.tune({ ...this.quality, samples: 0 })
+    return true
   }
 
   stepDown() {
@@ -391,10 +399,15 @@ export class Game {
 
   // moves the sun into screen space for the light shafts
   spotSun(eye) {
-    const spot = this.post.final.uniforms.uSunSpot.value
+    const { uSunSpot: { value: spot }, uBright } = this.post.final.uniforms
     const { x, y, z } = this.sunSpot.copy(shared.uSunDir.value).multiplyScalar(100).add(eye).project(this.camera)
     const facing = shared.uSunDir.value.dot(this.player.dir)
     spot.set(x * 0.5 + 0.5, y * 0.5 + 0.5, z < 1 ? shared.uSunColor.value.r * 0.16 : 0, this.mode === 'menu' ? 0 : Math.max(0, Math.min(1, (facing - 0.35) * 2.5)) * (1 - this.gas))
+    // how bright the open sky is around there
+    const haze = Math.exp(-Math.max(shared.uSunDir.value.y, 0) * 4.6)
+    const [low, high, glow] = [shared.uHorizon.value, shared.uZenith.value, shared.uGlow.value]
+    const luma = (k) => (high[k] + (low[k] - high[k]) * haze + glow[k] * (0.04 + 0.1 * haze)) * { r: 0.2126, g: 0.7152, b: 0.0722 }[k]
+    uBright.value = 1 / Math.max(0.01, luma('r') + luma('g') + luma('b'))
   }
 
   frame(ms) {

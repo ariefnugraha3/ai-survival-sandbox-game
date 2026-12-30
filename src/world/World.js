@@ -52,7 +52,7 @@ export class World {
     this.edges = new Map()
     this.blocked = new Map()
     this.ready = []
-    this.pending = new Set()
+    this.pending = new Map()
     this.onLayout = null
     this.pool = Array.from({ length: 256 }, () => ({}))
     this.found = []
@@ -377,9 +377,14 @@ export class World {
       const { seed, epoch } = this.region
       for (const [, x1, z1] of want) {
         const id = z1 * WORLD + x1
-        if (this.pending.has(id) || this.chunks.get(id)?.epoch === epoch) continue
-        this.pending.add(id)
-        this.worker.postMessage({ seed, epoch, cx: x1, cz: z1, simple })
+        const old = this.chunks.get(id)
+        const ring = Math.max(Math.abs(x1 - cx), Math.abs(z1 - cz))
+        // 0 full detail, 1 for chunks a street away, 2 for weak machines
+        const level = simple ? 2 : ring < 2 ? 0 : 1
+        const has = this.pending.get(id) ?? (old?.epoch === epoch ? old.level : -1)
+        if (has === level || (has === 0 && ring === 2 && !simple)) continue
+        this.pending.set(id, level)
+        this.worker.postMessage({ seed, epoch, cx: x1, cz: z1, simple: level })
       }
       for (const [id, chunk] of this.chunks) {
         if (Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) > radius + 1) this.drop(id)
@@ -398,7 +403,9 @@ export class World {
   install(data) {
     if (data.seed !== this.region.seed || data.epoch !== this.region.epoch) return
     const id = data.cz * WORLD + data.cx
-    this.pending.delete(id)
+    // replaced by a later order while it was being built
+    if (this.pending.get(id) !== data.simple && this.chunks.get(id)?.epoch === data.epoch) return
+    if (this.pending.get(id) === data.simple) this.pending.delete(id)
     this.drop(id)
     const geometry = toGeometry(data.solid)
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(CHUNK_M / 2, data.top / 2, CHUNK_M / 2), Math.hypot(CHUNK_M * 0.72, data.top / 2))
@@ -419,7 +426,7 @@ export class World {
       m.updateMatrixWorld()
       this.scene.add(m)
     }
-    const chunk = { cx: data.cx, cz: data.cz, epoch: data.epoch, group, cuts: data.cuts, length: data.cuts[3], twin: this.shadow?.add(mesh) }
+    const chunk = { cx: data.cx, cz: data.cz, epoch: data.epoch, level: data.simple, group, cuts: data.cuts, length: data.cuts.at(-1), twin: this.shadow?.add(mesh) }
     // both copies share the geometry, each sets its own amount of detail
     mesh.onBeforeRender = () => geometry.setDrawRange(0, chunk.length)
     if (chunk.twin) chunk.twin.onBeforeRender = () => geometry.setDrawRange(0, data.cuts[1])

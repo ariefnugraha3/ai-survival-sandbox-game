@@ -41,7 +41,12 @@ function pop() {
   return top
 }
 
-const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+// straight steps first, the diagonals after them name the two they lie between
+const DX = [1, -1, 0, 0, 1, 1, -1, -1]
+const DZ = [0, 0, 1, -1, 1, -1, 1, -1]
+const ALONG_X = [0, 0, 0, 0, 0, 0, 1, 1]
+const ALONG_Z = [0, 0, 0, 0, 2, 3, 2, 3]
+const straight = new Float32Array(4)
 
 // grid a*. when the goal is sealed off it returns the way to the closest cell it could reach
 export function findPath(world, sx, sz, tx, tz, fly, limit = 1600) {
@@ -77,20 +82,27 @@ export function findPath(world, sx, sz, tx, tz, fly, limit = 1600) {
       best = node
     }
     if (node === goal) break
+    straight.fill(-1)
     for (let k = 0; k < 8; k++) {
-      const [dx, dz] = STEPS[k]
-      const nx = x + dx
-      const nz = z + dz
+      const nx = x + DX[k]
+      const nz = z + DZ[k]
       if (nx < 0 || nz < 0 || nx >= SIZE || nz >= SIZE) continue
       const next = nz * SIZE + nx
+      // no step is cheaper than this, so most cells are settled without looking at the city
+      if (stamp[next] === run && cost[next] <= cost[node] + (k < 4 ? 1 : 1.414)) continue
       let c
       if (k < 4) {
-        c = world.stepCost(x, z, nx, nz, fly)
+        c = straight[k] = world.stepCost(x, z, nx, nz, fly)
         // a blocked goal (generator, turret) still counts as reached from next to it
         if (!c && next === goal && !world.edgeBetween(x, z, nx, nz)) c = 1
       } else {
         // diagonals may not cut corners
-        const clear = world.stepCost(x, z, nx, z, fly) === 1 && world.stepCost(x, z, x, nz, fly) === 1 && world.stepCost(nx, z, nx, nz, fly) === 1 && world.stepCost(x, nz, nx, nz, fly) === 1
+        const a = ALONG_X[k]
+        const b = ALONG_Z[k]
+        if (straight[a] < 0) straight[a] = world.stepCost(x, z, nx, z, fly)
+        if (straight[a] !== 1) continue
+        if (straight[b] < 0) straight[b] = world.stepCost(x, z, x, nz, fly)
+        const clear = straight[b] === 1 && world.stepCost(nx, z, nx, nz, fly) === 1 && world.stepCost(x, nz, nx, nz, fly) === 1
         c = clear ? 1.414 : 0
       }
       if (!c) continue

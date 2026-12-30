@@ -14,6 +14,9 @@ export const shared = {
   uNoise: { value: null },
   uShadow: { value: null },
   uSunMat: { value: new THREE.Matrix4() },
+  uMoving: { value: null },
+  uMoveMat: { value: new THREE.Matrix4() },
+  uMoves: { value: 0 },
   uTexel: { value: 0.1 },
   uTime: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -145,9 +148,9 @@ uniform sampler2D uNoise;
 #ifndef FAR
 uniform vec3 uFlashPos, uFlashDir, uFlashColor;
 #if TAPS > 0
-uniform sampler2DShadow uShadow;
-uniform mat4 uSunMat;
-uniform float uTexel;
+uniform sampler2DShadow uShadow, uMoving;
+uniform mat4 uSunMat, uMoveMat;
+uniform float uTexel, uMoves;
 #endif
 #if POINTS > 0
 uniform vec4 uPointPos[${MAX_POINTS}];
@@ -178,34 +181,48 @@ vec3 mirror(vec3 r, float gloss) {
 }
 
 #if TAPS > 0 && !defined(FAR)
+float softly(sampler2DShadow map, vec3 p) {
+  vec2 t = 1.0 / vec2(textureSize(map, 0));
+  #if TAPS == 1
+    return textureLod(map, p, 0.0);
+  #elif TAPS == 4
+    return 0.25 * (textureLod(map, p + vec3(-0.85, -0.35, 0.0) * t.xyx, 0.0) + textureLod(map, p + vec3(0.35, -0.85, 0.0) * t.xyx, 0.0)
+      + textureLod(map, p + vec3(0.85, 0.35, 0.0) * t.xyx, 0.0) + textureLod(map, p + vec3(-0.35, 0.85, 0.0) * t.xyx, 0.0));
+  #else
+    #define TAP(x, y) textureLod(map, p + vec3(vec2(x, y) * 1.25 * t, 0.0), 0.0)
+    return (TAP(-1, -1) + TAP(0, -1) + TAP(1, -1) + TAP(-1, 0) + TAP(0, 0) + TAP(1, 0) + TAP(-1, 1) + TAP(0, 1) + TAP(1, 1)) / 9.0;
+  #endif
+}
+
 float sunAt(vec3 n, float nl) {
-  vec3 p = (uSunMat * vec4(vW + n * uTexel * (1.2 + 2.2 * (1.0 - nl)), 1.0)).xyz;
+  vec4 w = vec4(vW + n * uTexel * (1.2 + 2.2 * (1.0 - nl)), 1.0);
+  vec3 p = (uSunMat * w).xyz;
   vec2 e = abs(p.xy - 0.5);
   float edge = smoothstep(0.42, 0.495, max(e.x, e.y));
   float far = smoothstep(0.35, 0.8, vL.a);
   if (edge >= 1.0 || p.z >= 1.0) return far;
-  vec2 t = 1.0 / vec2(textureSize(uShadow, 0));
-  float s;
-  #if TAPS == 1
-    s = textureLod(uShadow, p, 0.0);
-  #elif TAPS == 4
-    s = 0.25 * (textureLod(uShadow, p + vec3(-0.85, -0.35, 0.0) * t.xyx, 0.0) + textureLod(uShadow, p + vec3(0.35, -0.85, 0.0) * t.xyx, 0.0)
-      + textureLod(uShadow, p + vec3(0.85, 0.35, 0.0) * t.xyx, 0.0) + textureLod(uShadow, p + vec3(-0.35, 0.85, 0.0) * t.xyx, 0.0));
-  #else
-    #define TAP(x, y) textureLod(uShadow, p + vec3(vec2(x, y) * 1.25 * t, 0.0), 0.0)
-    s = (TAP(-1, -1) + TAP(0, -1) + TAP(1, -1) + TAP(-1, 0) + TAP(0, 0) + TAP(1, 0) + TAP(-1, 1) + TAP(0, 1) + TAP(1, 1)) / 9.0;
-  #endif
-  return mix(s, far, edge);
+  float s = mix(softly(uShadow, p), far, edge);
+  if (uMoves > 0.0 && s > 0.0) {
+    p = (uMoveMat * w).xyz;
+    e = abs(p.xy - 0.5);
+    if (max(e.x, e.y) < 0.49 && p.z < 1.0) s *= softly(uMoving, p);
+  }
+  return s;
 }
 #endif
 
 void main() {
-  vec4 tex = texture(uMap, vec3(vUv, vM.x));
-  vec3 N = normalize(vN);
-  vec3 up = N;
   vec3 V = cameraPosition - vW;
   float dist = length(V);
   V /= dist;
+  #ifdef DIRECT
+    vec4 tex = texture(uMap, vec3(vUv, vM.x));
+  #else
+    // the distance goes slightly out of focus
+    vec4 tex = texture(uMap, vec3(vUv, vM.x), smoothstep(45.0, 260.0, dist) * 1.4);
+  #endif
+  vec3 N = normalize(vN);
+  vec3 up = N;
 
   bool masonry = vM.x > ${(FACADE - 0.5).toFixed(1)};
   float metal = masonry ? 0.0 : vM.w;
@@ -357,6 +374,7 @@ export function createCasterMaterial() {
     }`,
     fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }',
     side: THREE.DoubleSide,
+    colorWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: 1.5,
     polygonOffsetUnits: 3,

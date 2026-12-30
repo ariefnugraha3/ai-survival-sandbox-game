@@ -15,9 +15,9 @@ export class Post {
   constructor(renderer, quality) {
     this.renderer = renderer
     this.quality = quality
-    const hdr = (depth, samples = 0) => new THREE.WebGLRenderTarget(4, 4, { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, depthBuffer: depth, samples, generateMipmaps: false })
+    const hdr = (depth, samples = 0) => new THREE.WebGLRenderTarget(4, 4, { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, depthBuffer: depth, resolveDepthBuffer: false, samples, generateMipmaps: false })
+    // nothing reads the depth afterwards, copying it out of a multisampled target costs more than the whole street
     this.main = hdr(true, quality.samples)
-    this.main.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType)
     this.down = Array.from({ length: 5 }, () => hdr(false))
     this.up = Array.from({ length: 4 }, () => hdr(false))
     this.camera = new THREE.Camera()
@@ -52,10 +52,9 @@ export class Post {
     }`, { uSource: { value: null }, uBase: { value: null }, uStep: { value: new THREE.Vector2() } })
 
     this.final = pass(/* glsl */ `
-    #include <packing>
-    uniform sampler2D uScene, uDepth, uSoft, uBloom;
+    uniform sampler2D uScene, uSoft, uBloom;
     uniform vec2 uStep;
-    uniform float uTime, uNear, uFar, uDim, uFogD;
+    uniform float uTime, uBright;
     uniform vec4 uSunSpot;
     varying vec2 vUv;
     ${gradeGlsl}
@@ -84,16 +83,14 @@ export class Post {
     }
     void main() {
       vec3 c = smoothEdges();
-      float z = -perspectiveDepthToViewZ(texture2D(uDepth, vUv).r, uNear, uFar);
-      // the distance goes slightly out of focus
-      c = mix(c, texture2D(uSoft, vUv).rgb, smoothstep(45.0, 260.0, z) * 0.55);
       c = mix(c, texture2D(uBloom, vUv).rgb, 0.13);
       #ifdef SHAFTS
       if (uSunSpot.w > 0.0) {
         vec2 dir = (uSunSpot.xy - vUv) / 10.0;
         vec2 p = vUv + dir * fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
         float open = 0.0;
-        for (int i = 0; i < 10; i++, p += dir) open += step(0.99999, textureLod(uDepth, p, 0.0).r);
+        // open sky is told from walls by its brightness
+        for (int i = 0; i < 10; i++, p += dir) open += smoothstep(0.55, 0.95, dot(textureLod(uSoft, p, 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)) * uBright);
         vec2 away = (uSunSpot.xy - vUv) * vec2(uStep.y / uStep.x, 1.0);
         c += uSunSpot.z * vec3(1.0, 0.78, 0.52) * open * 0.1 * exp(-dot(away, away) * 3.2) * uSunSpot.w;
       }
@@ -104,9 +101,17 @@ export class Post {
       float grain = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
       gl_FragColor = vec4(c + grain * 0.022, 1.0);
     }`, {
-      uScene: { value: this.main.texture }, uDepth: { value: this.main.depthTexture }, uSoft: { value: this.down[0].texture }, uBloom: { value: this.up[0].texture },
-      uStep: { value: new THREE.Vector2() }, uNear: { value: 0.05 }, uFar: { value: 900 }, uDim: { value: 0 }, uTime: shared.uTime, uFogD: shared.uFogD, uExposure: shared.uExposure, uSunSpot: { value: new THREE.Vector4() },
-    }, { ...(quality.samples ? {} : { SMOOTH: 1 }), ...(quality.shafts ? { SHAFTS: 1 } : {}) })
+      uScene: { value: this.main.texture }, uSoft: { value: this.down[1].texture }, uBloom: { value: this.up[0].texture },
+      uStep: { value: new THREE.Vector2() }, uBright: { value: 1 }, uTime: shared.uTime, uExposure: shared.uExposure, uSunSpot: { value: new THREE.Vector4() },
+    })
+    this.tune(quality)
+  }
+
+  tune({ samples, shafts }) {
+    this.main.samples = samples
+    this.main.dispose()
+    this.final.defines = { ...(samples ? {} : { SMOOTH: 1 }), ...(shafts ? { SHAFTS: 1 } : {}) }
+    this.final.needsUpdate = true
   }
 
   resize(w, h) {
@@ -118,7 +123,6 @@ export class Post {
 
   dispose() {
     for (const t of [this.main, ...this.down, ...this.up]) t.dispose()
-    this.main.depthTexture.dispose()
   }
 
   draw(material, target) {
@@ -146,8 +150,6 @@ export class Post {
       this.draw(grow, up[i])
       source = up[i]
     }
-    this.final.uniforms.uNear.value = camera.near
-    this.final.uniforms.uFar.value = camera.far
     this.draw(this.final, null)
   }
 }

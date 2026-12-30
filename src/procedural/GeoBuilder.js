@@ -26,11 +26,11 @@ const FACES = [
 ]
 const DOWN = 3
 // shapes sorted by how thick they are, distant chunks stop drawing after one of these cuts
-export const LODS = [0.4, 0.2, 0.1, 0]
+export const LODS = [0.4, 0.2, 0.1, 0.05, 0]
 export const SIDE = { EAST: 0, WEST: 1, TOP: 2, SOUTH: 4, NORTH: 5 }
 
 export class GeoBuilder {
-  // simple: fewer sides on round things and no chamfers
+  // simple: fewer sides on round things and no chamfers, 1 keeps large ones round
   constructor(simple = false) {
     this.simple = simple
     this.marks = []
@@ -168,7 +168,7 @@ export class GeoBuilder {
 
   // upright cylinder or cone from y0 to y1
   cyl(x, y0, z, r0, y1, s, { r1 = r0, sides: round = 10, caps = true, rows = 1 } = {}) {
-    const sides = this.simple ? Math.max(3, Math.round(round * 0.65)) : round
+    const sides = this.simple && (this.simple !== 1 || Math.max(r0, r1) < 0.6) ? Math.max(3, Math.round(round * 0.65)) : round
     const base = this.count
     const slope = (r0 - r1) / (y1 - y0)
     const inv = 1 / Math.hypot(1, slope)

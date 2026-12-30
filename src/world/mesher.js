@@ -575,7 +575,7 @@ const PAINTED = style(TEX.PLATE, [0.52, 0.51, 0.47], 0, 0.25, 1.4)
 const YELLOW = style(TEX.PLATE, [0.5, 0.33, 0.06], 0, 0.25, 1.4)
 
 function ground(b, L, D, rng) {
-  const plane = (x0, z0, x1, z1, y, s, seg = 1.5) => b.face([x0, y, z1], [1, 0, 0], [0, 0, -1], x1 - x0, z1 - z0, s, seg)
+  const plane = (x0, z0, x1, z1, y, s, seg = b.simple === 1 ? 3 : 1.5) => b.face([x0, y, z1], [1, 0, 0], [0, 0, -1], x1 - x0, z1 - z0, s, seg)
   const tar = style(TEX.ASPHALT, D.floor.map((v) => 0.62 + v * 0.42), 0, 0.75, 6)
   const slabs = style(TEX.SIDEWALK, D.floor.map((v) => 0.55 + v * 0.5), 0, 0.6)
   if (L.start) {

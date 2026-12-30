@@ -7,7 +7,7 @@ const PRESETS = {
   kentang: { radius: 1, texture: 256, detail: false, post: false, points: 1, lamps: 0, taps: 0, shadow: 512, shadowEvery: 0, anisotropy: 1, particles: 120, dust: 0, hudFps: 20, pixels: [0.2, 0.42], simple: true, blur: 2, props: 45, reach: 240, fog: 1.7, sunStep: 0.066, samples: 0, shafts: false },
   rendah: { radius: 1, texture: 256, detail: false, post: false, points: 2, lamps: 0, taps: 1, shadow: 1024, shadowEvery: 0, anisotropy: 2, particles: 200, dust: 110, hudFps: 24, pixels: [0.26, 0.68], simple: true, blur: 1.6, props: 65, reach: 340, fog: 1.25, sunStep: 0.044, samples: 0, shafts: false },
   sedang: { radius: 2, texture: 512, detail: true, post: true, points: 4, lamps: 4, taps: 4, shadow: 2048, shadowEvery: 3, anisotropy: 4, particles: 380, dust: 240, hudFps: 30, pixels: [0.45, 1.3], simple: false, blur: 1.1, props: 110, reach: 520, fog: 1, sunStep: 0.022, samples: 0, shafts: false },
-  tinggi: { radius: 3, texture: 512, detail: true, post: true, points: 6, lamps: 8, taps: 9, shadow: 3072, shadowEvery: 1, anisotropy: 8, particles: 640, dust: 420, hudFps: 40, pixels: [0.9, 3.7], simple: false, blur: 0.7, props: 220, reach: 2000, fog: 0.85, sunStep: 0.022, samples: 4, shafts: true },
+  tinggi: { radius: 3, texture: 512, detail: true, post: true, points: 6, lamps: 8, taps: 9, shadow: 3072, shadowEvery: 1, anisotropy: 8, particles: 640, dust: 420, hudFps: 40, pixels: [0.6, 3.7], simple: false, blur: 1, props: 220, reach: 2000, fog: 0.85, sunStep: 0.022, samples: 4, shafts: true },
 }
 const TIERS = Object.keys(PRESETS)
 
@@ -37,13 +37,16 @@ export function resolveQuality() {
 }
 
 const LATE = 21
+// gpu ms that still leave room for a fight, of the 16.7 there are
+const FULL = 11.5
 const WINDOW = 45
 
-// keeps the game at 60 frames: too few pixels per second lowers the resolution,
+// keeps the game at 60 frames: a busy gpu first gets cheaper edges, then fewer pixels,
 // a busy processor or a resolution that cannot sink any further lowers the preset
 export class Governor {
-  constructor(renderer, { onScale, onTier }) {
+  constructor(renderer, { onEdges, onScale, onTier }) {
     this.renderer = renderer
+    this.onEdges = onEdges
     this.onScale = onScale
     this.onTier = onTier
     const gl = (this.gl = renderer.getContext())
@@ -55,7 +58,7 @@ export class Governor {
   clear() {
     this.frames = this.late = this.busy = this.drawn = this.draws = 0
     this.hold = 4
-    this.strikes = 0
+    this.strikes = this.full = 0
     // the city is still streaming in, that says nothing about the machine
     this.grace = 4
   }
@@ -110,14 +113,14 @@ export class Governor {
     this.frames = this.late = this.busy = this.drawn = this.draws = 0
     this.hold--
     if (this.grace-- > 0) return
+    // steps in before frames are lost
+    this.full = gpu !== null && gpu > FULL ? this.full + 1 : 0
+    if (this.full > 1 && (this.ease() || this.lower(0.93))) return
     if (late > 0.12) {
       // a browser that saves battery caps the rate itself, less work would not help
       if (busy < 8 && gpu !== null && gpu < 8) return
       const heavy = busy > 10 && (gpu === null || gpu < busy)
-      if (!heavy && this.scale > this.min + 0.01) {
-        this.hold = 14
-        return this.apply(this.scale * (late > 0.5 ? 0.82 : 0.9))
-      }
+      if (!heavy && (this.ease() || this.lower(late > 0.5 ? 0.82 : 0.9))) return
       if (++this.strikes >= 3) {
         this.strikes = 0
         this.onTier()
@@ -129,6 +132,21 @@ export class Governor {
       this.hold = 4
       this.apply(this.scale * 1.06)
     }
+  }
+
+  ease() {
+    if (!this.onEdges()) return false
+    this.hold = 14
+    this.full = 0
+    return true
+  }
+
+  lower(factor) {
+    if (this.scale <= this.min + 0.01) return false
+    this.hold = 14
+    this.full = 0
+    this.apply(this.scale * factor)
+    return true
   }
 
   apply(scale) {

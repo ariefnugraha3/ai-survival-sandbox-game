@@ -23,6 +23,8 @@ Satu hari di dalam game berjalan 16 menit, lengkap dengan bayangan matahari, sen
 | sedang | normal map, bloom, gradasi warna, aspal basah |
 | tinggi | tambahan MSAA, bayangan halus, sorot cahaya matahari, jarak muat lebih jauh |
 
+Di semua preset, kalau GPU mulai penuh MSAA diganti penghalus tepi yang lebih ringan, lalu resolusi render diturunkan sementara.
+
 ## Kontrol
 
 | Tombol | Aksi |
