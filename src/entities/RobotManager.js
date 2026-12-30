@@ -20,17 +20,18 @@ export class RobotManager {
     this.spawnIn = 2
     this.lure = 50
     const { scene, world } = g
-    this.drones = new InstancePool(scene, robotModels.drone(), world.propMaterial, 48)
-    this.sweepers = new InstancePool(scene, robotModels.sweeper(), world.propMaterial, 48)
-    this.brushes = new InstancePool(scene, robotModels.brush(), world.propMaterial, 48)
+    const { simple } = g.quality
+    this.drones = new InstancePool(scene, robotModels.drone(simple), world.propMaterial, 48, true, 200)
+    this.sweepers = new InstancePool(scene, robotModels.sweeper(simple), world.propMaterial, 48, true, 200)
+    this.brushes = new InstancePool(scene, robotModels.brush(simple), world.propMaterial, 48)
     const cone = new THREE.CylinderGeometry(0.08, 2, 7, 12, 1, true)
     cone.translate(0, -3.5, 0)
     cone.rotateX(-Math.PI / 2)
-    this.cones = new InstancePool(scene, cone, createBeamMaterial(true), 48)
+    this.cones = new InstancePool(scene, cone, createBeamMaterial(true), 48, true, 200)
     this.cones.mesh.renderOrder = 4
     const disc = new THREE.PlaneGeometry(1, 1)
     disc.rotateX(-Math.PI / 2)
-    this.shadows = new InstancePool(scene, disc, createShadowMaterial(), 96, false)
+    this.shadows = new InstancePool(scene, disc, createShadowMaterial(), 96, false, 70)
     this.shadows.mesh.renderOrder = 2
   }
 
@@ -140,11 +141,8 @@ export class RobotManager {
 
   nearest(n) {
     const p = this.g.player.eye
-    return this.list
-      .map((e) => [(e.pos.x - p.x) ** 2 + (e.pos.z - p.z) ** 2, e])
-      .sort((a, b) => a[0] - b[0])
-      .slice(0, n)
-      .map(([, e]) => e)
+    const away = (e) => (e.pos.x - p.x) ** 2 + (e.pos.z - p.z) ** 2
+    return [...this.list].sort((a, b) => away(a) - away(b)).slice(0, n)
   }
 
   update(dt) {

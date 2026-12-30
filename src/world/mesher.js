@@ -765,41 +765,37 @@ class Glows {
     this.uv = []
     this.col = []
     this.idx = []
-    this.chunk = []
   }
 
-  quad(x, y, z, l, kind, corners, k, chunk) {
+  quad(x, y, z, l, kind, corners, k) {
     const base = this.pos.length / 3
     for (const [ox, oy, u, v] of corners) {
       this.pos.push(x, y, z)
       this.off.push(ox, oy)
       this.uv.push(u, v)
       this.col.push(l.c[0] * k, l.c[1] * k, l.c[2] * k, kind * 10 + l.s * 0.999)
-      if (chunk) this.chunk.push(...chunk)
     }
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
   }
 
-  lamp(l, ox, oz, chunk = null) {
+  lamp(l, ox, oz, far = false) {
     if (l.kind === 'none') return
     const x = l.x + ox + (l.kind === 'pole' ? Math.sign(19.5 - l.x) * 1.3 : 0)
     const y = l.y + (l.kind === 'pole' ? 0.5 : 0)
-    this.quad(x, y, l.z + oz, l, l.kind === 'ceiling' ? 2 : 0, [[-1.6, -1.6, -1, -1], [1.6, -1.6, 1, -1], [1.6, 1.6, 1, 1], [-1.6, 1.6, -1, 1]], l.kind === 'ceiling' ? 0.5 : 1.7, chunk)
-    if (chunk || (l.kind !== 'pole' && l.kind !== 'hang')) return
+    this.quad(x, y, l.z + oz, l, l.kind === 'ceiling' ? 2 : 0, [[-1.6, -1.6, -1, -1], [1.6, -1.6, 1, -1], [1.6, 1.6, 1, 1], [-1.6, 1.6, -1, 1]], l.kind === 'ceiling' ? 0.5 : 1.7)
+    if (far || (l.kind !== 'pole' && l.kind !== 'hang')) return
     this.quad(x, y, l.z + oz, l, 1, [[-y * 0.75, -y, -1, 0], [y * 0.75, -y, 1, 0], [0.35, 0, 1, 1], [-0.35, 0, -1, 1]], 0.1)
   }
 
   pack() {
-    const out = { pos: new Float32Array(this.pos), off: new Float32Array(this.off), uv: new Float32Array(this.uv), col: new Float32Array(this.col), idx: this.pos.length > 190000 ? new Uint32Array(this.idx) : new Uint16Array(this.idx) }
-    if (this.chunk.length) out.chunk = new Float32Array(this.chunk)
-    return out
+    return { pos: new Float32Array(this.pos), off: new Float32Array(this.off), uv: new Float32Array(this.uv), col: new Float32Array(this.col), idx: this.pos.length > 190000 ? new Uint32Array(this.idx) : new Uint16Array(this.idx) }
   }
 }
 
-export function buildChunk(getLayout, cx, cz) {
+export function buildChunk(getLayout, cx, cz, simple = false) {
   const L = getLayout(cx, cz)
   const D = DISTRICTS[L.district]
-  const b = new GeoBuilder()
+  const b = new GeoBuilder(simple)
   ground(b, L, D, createRng(cx * 71 + cz * 1009 + 5))
   for (const p of L.props) draw[p.t](b, p, D, createRng(p.s), L)
   for (const h of L.hazards) {
@@ -843,14 +839,17 @@ export function buildChunk(getLayout, cx, cz) {
   let top = 0
   for (const v of L.vis) top = Math.max(top, v)
   for (const p of L.props) top = Math.max(top, p.h)
-  return { solid: b.pack(light), glow: glows.pack(), top: top + 16 }
+  const cuts = b.sorted()
+  return { solid: b.pack(light), glow: glows.pack(), top: top + 16, cuts }
 }
 
 // every chunk as a handful of boxes, for the skyline beyond the loaded streets
 export function buildFar(getLayout) {
   const b = new GeoBuilder()
   const glows = new Glows()
-  const chunk = []
+  // where every chunk starts in both index buffers
+  const starts = [[], []]
+  const tops = new Float32Array(WORLD * WORLD)
   const walls = (r, y0, y1, s) => SIDES.forEach((i) => b.side(i, r[0], y0, r[1], r[2], y1, r[3], s))
   const roof = style(TEX.ROOF, WHITE, 0, 0.2, 5)
   for (let cz = 0; cz < WORLD; cz++) {
@@ -858,6 +857,8 @@ export function buildFar(getLayout) {
       const L = getLayout(cx, cz)
       const D = DISTRICTS[L.district]
       const [ox, oz] = [cx * CHUNK_M, cz * CHUNK_M]
+      starts[0].push(b.idx.length)
+      starts[1].push(glows.idx.length)
       const from = b.count
       const mass = (r, h, rng, base = 0) => {
         const look = lookOf(rng, h, D)
@@ -891,12 +892,15 @@ export function buildFar(getLayout) {
         } else if (p.t === 'column') b.cyl(1.5 + ox, 0, 1.5 + oz, 1.4, p.h + 4, style(TEX.BRICK, BRICKS[1]), { sides: 5, r1: 0.9 })
         else if (p.h > 3 && p.w > 1 && p.t !== 'wall') plain([r[0] + 0.5, r[1] + 0.5, r[2] - 0.5, r[3] - 0.5], p.h, style(TEX.PANEL, shade(D.wall, 0.9)))
       }
-      for (const l of L.lamps) if (l.kind === 'pole' || l.kind === 'wall') glows.lamp(l, ox, oz, [cx, cz])
-      for (let i = from; i < b.count; i++) chunk.push(cx, cz)
+      for (const l of L.lamps) if (l.kind === 'pole' || l.kind === 'wall') glows.lamp(l, ox, oz, true)
+      let top = 0
+      for (let i = from; i < b.count; i++) top = Math.max(top, b.pos[i * 3 + 1])
+      tops[cz * WORLD + cx] = Math.max(top, 9)
     }
   }
   const solid = b.pack()
   delete solid.light
-  solid.chunk = new Float32Array(chunk)
-  return { solid, glow: glows.pack() }
+  starts[0].push(b.idx.length)
+  starts[1].push(glows.idx.length)
+  return { solid, glow: glows.pack(), starts: starts.map((s) => Uint32Array.from(s)), tops }
 }

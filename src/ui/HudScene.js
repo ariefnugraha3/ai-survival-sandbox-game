@@ -1,7 +1,6 @@
 import { Scene } from 'phaser'
 import { ITEMS } from '../data/items.js'
 import { SLOTS } from '../core/InventoryManager.js'
-import { CELL, SIZE, toCell } from '../world/grid.js'
 import { C, label, plate } from './theme.js'
 
 const STATS = [
@@ -11,15 +10,14 @@ const STATS = [
   ['battery', 'BATERAI', 0x9ad04a],
   ['oxygen', 'OKSIGEN', 0x5fd6b4],
 ]
-const MAP_CELLS = 46
-const MAP_PX = 4
 const TOAST_LIFE = 5.5
 const TONE = { info: C.info, good: C.good, bad: C.bad }
 
 export class HudScene extends Scene {
-  constructor(g) {
+  constructor(g, gauges) {
     super('hud')
     this.g = g
+    this.gauges = gauges
     this.toasts = []
   }
 
@@ -28,26 +26,16 @@ export class HudScene extends Scene {
     const S = (this.S = this.registry.get('S'))
     this.W = this.scale.width
     this.H = this.scale.height
-    this.root = this.add.container(0, 0)
-    this.pain = this.add.image(0, 0, this.vignette()).setOrigin(0).setDisplaySize(this.W, this.H).setAlpha(0)
-    this.live = this.add.graphics()
     const ink = (px = 3) => ({ stroke: '#0a0c0e', strokeThickness: px * S })
     this.barTexts = STATS.map(([, name]) => label(this, 0, 0, name, 12 * S, '#ffffff', ink(2.5)))
     this.slots = this.add.container(0, 0)
-    this.createMap()
+    this.placeMap()
     this.bars = this.add.graphics()
 
-    this.timer = label(this, this.W / 2, 18 * S, '', 21 * S, C.text, { align: 'center', ...ink(4) }).setOrigin(0.5, 0)
-    this.phase = label(this, this.W / 2, 45 * S, '', 13 * S, C.text, ink()).setOrigin(0.5, 0)
     this.goalHead = label(this, 24 * S, 20 * S, 'TUJUAN', 12 * S, C.amberText, ink())
     this.goal = label(this, 24 * S, 36 * S, '', 15 * S, C.text, { ...ink(), wordWrap: { width: 330 * S } })
-    this.ammo = label(this, this.W - 26 * S, this.H - 58 * S, '', 34 * S, C.text, ink(4)).setOrigin(1, 0.5)
-    this.itemName = label(this, this.W - 26 * S, this.H - 28 * S, '', 14 * S, C.text, ink()).setOrigin(1, 0.5)
-    this.hour = label(this, this.W - 26 * S, 18 * S, '', 30 * S, C.text, ink(4)).setOrigin(1, 0)
-    this.place = label(this, this.W - 26 * S, 54 * S, '', 13 * S, C.text, ink()).setOrigin(1, 0)
     this.prompt = label(this, this.W / 2, this.H / 2 + 46 * S, '', 16 * S, C.text, { align: 'center', stroke: '#000000', strokeThickness: 3 * S }).setOrigin(0.5)
     this.toastTexts = Array.from({ length: 5 }, () => label(this, 24 * S, 0, '', 15 * S, C.text, { stroke: '#000000', strokeThickness: 3 * S, wordWrap: { width: 460 * S } }))
-    this.marker = { t: 0, kind: 'hit' }
 
     const off = [
       ...STATS.map(([stat]) => g.bus.on(`${stat}_changed`, () => (this.barsDirty = true))),
@@ -55,17 +43,16 @@ export class HudScene extends Scene {
       g.bus.on('inventory_changed', () => (this.slotsDirty = true)),
       g.bus.on('hotbar_changed', () => (this.slotsDirty = true)),
       g.bus.on('toast', (t) => this.push(t)),
-      g.bus.on('hit_marker', (kind) => (this.marker = { t: 0.18, kind })),
       g.bus.on('mode_changed', (mode) => this.showFor(mode)),
     ]
     this.events.once('shutdown', () => off.forEach((fn) => fn()))
-    this.barsDirty = this.slotsDirty = true
     this.showFor(g.mode)
   }
 
   showFor(mode) {
     this.cameras.main.setVisible(mode === 'play')
-    this.barsDirty = this.slotsDirty = true
+    this.barsDirty = this.slotsDirty = this.toastsDirty = this.stale = true
+    this.barKey = null
   }
 
   push(t) {
@@ -74,106 +61,12 @@ export class HudScene extends Scene {
     this.toastsDirty = true
   }
 
-  vignette() {
-    if (!this.textures.exists('pain')) {
-      const tex = this.textures.createCanvas('pain', 160, 90)
-      const ctx = tex.getContext()
-      const grad = ctx.createRadialGradient(80, 45, 28, 80, 45, 92)
-      grad.addColorStop(0, 'rgba(150,10,0,0)')
-      grad.addColorStop(1, 'rgba(170,14,4,0.85)')
-      ctx.fillStyle = grad
-      ctx.fillRect(0, 0, 160, 90)
-      tex.refresh()
-    }
-    return 'pain'
-  }
-
-  createMap() {
+  placeMap() {
     const { S } = this
     const R = (this.R = 82 * S)
-    const x = R + 30 * S
-    const y = this.H - R - 34 * S
-    this.mapAt = { x, y }
-    if (this.textures.exists('minimap')) this.textures.remove('minimap')
-    this.mapTex = this.textures.createCanvas('minimap', MAP_CELLS * MAP_PX, MAP_CELLS * MAP_PX)
-    this.mapScale = (R * 2) / (34 * CELL)
-    this.add.graphics().fillStyle(0x07090b, 0.82).fillCircle(x, y, R + 9 * S)
-    this.mapImage = this.add.image(0, 0, 'minimap').setOrigin(0).setScale((this.mapScale * CELL) / MAP_PX)
-    this.blips = this.add.graphics()
-    this.mapBox = this.add.container(x, y, [this.mapImage, this.blips])
-    const mask = this.make.graphics({ add: false })
-    mask.fillStyle(0xffffff).fillCircle(x, y, R - 2 * S)
-    this.mapBox.setMask(mask.createGeometryMask())
-    this.rim = this.add.graphics()
-    this.mapCell = null
-  }
-
-  // repainted only when the player enters another cell
-  paintMap(gx, gz) {
-    const { world, build } = this.g
-    const ctx = this.mapTex.getContext()
-    const x0 = gx - (MAP_CELLS >> 1)
-    const z0 = gz - (MAP_CELLS >> 1)
-    this.mapOrigin = { x: x0 * CELL, z: z0 * CELL }
-    ctx.fillStyle = '#101417'
-    ctx.fillRect(0, 0, MAP_CELLS * MAP_PX, MAP_CELLS * MAP_PX)
-    for (let j = 0; j < MAP_CELLS; j++) {
-      for (let i = 0; i < MAP_CELLS; i++) {
-        const x = x0 + i
-        const z = z0 + j
-        if (x < 0 || z < 0 || x >= SIZE || z >= SIZE) continue
-        const h = world.height(x, z)
-        ctx.fillStyle = h === 0 ? (world.gasAt((x + 0.5) * CELL, (z + 0.5) * CELL) ? '#33471f' : world.roofed(x, z) ? '#2b3034' : world.groundAt((x + 0.5) * CELL, (z + 0.5) * CELL) < 0 ? '#6d7276' : '#3a4044') : h < 1.3 ? '#4a5156' : h < 5 ? '#23282c' : '#15191c'
-        ctx.fillRect(i * MAP_PX, j * MAP_PX, MAP_PX, MAP_PX)
-      }
-    }
-    for (const p of build.pieces.values()) {
-      const px = ((p.x - this.mapOrigin.x) / CELL) * MAP_PX
-      const pz = ((p.z - this.mapOrigin.z) / CELL) * MAP_PX
-      const edge = p.type === 'wall' || p.type === 'window' || p.type === 'door' || p.type === 'fence'
-      ctx.fillStyle = p.type === 'floor' ? '#3a4247' : p.type === 'fence' ? '#8a7a3a' : edge ? '#e0d8c4' : '#ffa53a'
-      const [w, d] = p.type === 'floor' ? [MAP_PX, MAP_PX] : edge ? (p.side ? [MAP_PX, 1.2] : [1.2, MAP_PX]) : [2.4, 2.4]
-      ctx.fillRect(px - w / 2, pz - d / 2, w, d)
-    }
-    this.mapTex.refresh()
-  }
-
-  updateMap() {
-    const { g, S, R } = this
-    const p = g.player.body.position
-    const key = `${toCell(p.x)}:${toCell(p.z)}:${g.build.pieces.size}:${g.world.region.epoch}:${g.world.region.seed}`
-    if (key !== this.mapCell) {
-      this.mapCell = key
-      this.paintMap(toCell(p.x), toCell(p.z))
-      this.place.setText(g.world.name(p.x, p.z).toUpperCase())
-    }
-    const k = this.mapScale
-    this.mapImage.setPosition((this.mapOrigin.x - p.x) * k, (this.mapOrigin.z - p.z) * k)
-    this.mapBox.setRotation(g.player.yaw)
-    const b = this.blips.clear()
-    const spot = (x, z, color, r) => b.fillStyle(color, 1).fillCircle((x - p.x) * k, (z - p.z) * k, r * S)
-    for (const key2 of g.loot.marked) {
-      const o = g.loot.active.get(key2)
-      if (o) spot(o.x, o.z, 0xffc24a, 2.4)
-    }
-    for (const bag of g.loot.bags) spot(bag.x, bag.z, 0x58c8ff, 3.4)
-    for (const e of g.robots.list) if (e.state === 'chase' || e.raid || e.distance < 20) spot(e.pos.x, e.pos.z, 0xff4a36, e.type === 'drone' ? 2.6 : 3.6)
-
-    const { x, y } = this.mapAt
-    const rim = this.rim.clear()
-    rim.lineStyle(1.5 * S, 0x000000, 0.6).strokeCircle(x, y, R)
-    rim.fillStyle(0xffffff, 1).fillTriangle(x, y - 7 * S, x - 5 * S, y + 6 * S, x + 5 * S, y + 6 * S)
-    const home = g.build.generator ?? { x: (SIZE * CELL) / 2, z: (SIZE * CELL) / 2 }
-    const [dx, dz] = [home.x - p.x, home.z - p.z]
-    if (Math.hypot(dx, dz) * k > R - 6 * S) {
-      const a = Math.atan2(dz, dx) + g.player.yaw
-      rim.fillStyle(C.amber, 1).fillCircle(x + Math.cos(a) * R, y + Math.sin(a) * R, 5 * S)
-    } else rim.lineStyle(1, C.amber, 0.7).strokeCircle(x + (Math.cos(g.player.yaw) * dx - Math.sin(g.player.yaw) * dz) * k, y + (Math.sin(g.player.yaw) * dx + Math.cos(g.player.yaw) * dz) * k, 5 * S)
-
-    const w = 110 * S
-    const level = g.noiseLevel / 100
-    rim.fillStyle(0x000000, 0.55).fillRect(x - w / 2, y + R + 15 * S, w, 5 * S)
-    rim.fillStyle(level > 0.6 ? 0xff5a3a : level > 0.3 ? 0xffb03a : 0x7fb0c0, 1).fillRect(x - w / 2, y + R + 15 * S, w * level, 5 * S)
+    this.mapAt = { x: R + 30 * S, y: this.H - R - 34 * S }
+    this.add.graphics().fillStyle(0x07090b, 0.82).fillCircle(this.mapAt.x, this.mapAt.y, R + 9 * S)
+    this.gauges.resize({ S, dpr: this.registry.get('dpr'), at: this.mapAt, R, W: this.W, H: this.H })
   }
 
   // the vital signs run around the radar, spare gear shows up next to it
@@ -181,6 +74,11 @@ export class HudScene extends Scene {
     const { g, S, R } = this
     const { x, y } = this.mapAt
     const held = g.inventory.held
+    // hunger and thirst creep on every frame, only whole percents are worth a redraw
+    const key = [...STATS.map(([stat]) => Math.ceil(g.state.get(stat))), g.state.flashlightOn, held === 'welder' || held === 'scanner', g.player.masked, g.player.gas > 0.15 && g.inventory.has('mask'), S].join()
+    if (key === this.barKey) return
+    this.barKey = key
+    this.stale = true
     const b = this.bars.clear()
     const r = R + 5 * S
     const arcs = { health: [93, 267], thirst: [-87, -3], hunger: [87, 3] }
@@ -196,7 +94,8 @@ export class HudScene extends Scene {
         arc(to, 0x1b2125, 0.95)
         if (value > 0.01) arc(from + (to - from) * value, low ? 0xe0402e : color, 1)
         const at = { health: [x - R * 0.74, y - R * 0.95, 1], thirst: [x + R * 0.8, y - R * 0.86, 0], hunger: [x + R * 0.8, y + R * 0.86, 0] }[stat]
-        text.setPosition(at[0], at[1]).setOrigin(at[2], 0.5).setVisible(true).setColor(low ? C.bad : '#ffffff')
+        text.setPosition(at[0], at[1]).setOrigin(at[2], 0.5).setVisible(true)
+        this.set(text, text.text, low ? C.bad : '#ffffff')
         return
       }
       const on = stat === 'battery' ? g.state.flashlightOn || held === 'welder' || held === 'scanner' : g.player.masked || (g.player.gas > 0.15 && g.inventory.has('mask'))
@@ -210,6 +109,7 @@ export class HudScene extends Scene {
 
   drawSlots() {
     const { g, S } = this
+    this.stale = true
     this.slots.removeAll(true)
     const size = 50 * S
     const gap = 5 * S
@@ -235,46 +135,29 @@ export class HudScene extends Scene {
       const t = this.toasts[i]
       text.setVisible(!!t)
       if (!t) return
-      if (text.text !== t.text) text.setText(t.text)
-      text.setColor(TONE[t.tone]).setPosition(24 * this.S, y).setAlpha(Math.min(1, (TOAST_LIFE - t.age) * 1.2))
+      this.set(text, t.text, TONE[t.tone])
+      const alpha = Math.ceil(Math.min(1, (TOAST_LIFE - t.age) * 1.2) * 5) / 5
+      if (text.y !== y || text.alpha !== alpha) this.stale = true
+      text.setPosition(24 * this.S, y).setAlpha(alpha)
       y += text.height + 3 * this.S
     })
   }
 
-  crosshair(dt) {
-    const { g, S, live } = this
-    const [x, y] = [this.W / 2, this.H / 2]
-    live.clear()
-    const { gun, aiming, bloom } = g.weapons
-    if (gun && !aiming) {
-      const r = (6 + (gun.spread + bloom) * 420) * S
-      live.lineStyle(2 * S, 0xffffff, 0.8)
-      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) live.lineBetween(x + a * r, y + b * r, x + a * (r + 7 * S), y + b * (r + 7 * S))
-    }
-    live.fillStyle(0xffffff, 0.85).fillCircle(x, y, 1.6 * S)
-    if (this.marker.t > 0) {
-      this.marker.t -= dt
-      live.lineStyle(2.4 * S, this.marker.kind === 'blocked' ? 0x9fb4c0 : 0xff5a3a, 1)
-      for (const [a, b] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) live.lineBetween(x + a * 7 * S, y + b * 7 * S, x + a * 14 * S, y + b * 14 * S)
-    }
-    const { ratio, progress } = g.interaction
-    if (progress > 0 && ratio > 0) {
-      const w = 150 * S
-      live.fillStyle(0x000000, 0.6).fillRect(x - w / 2, y + 64 * S, w, 7 * S)
-      live.fillStyle(C.amber, 1).fillRect(x - w / 2, y + 64 * S, w * ratio, 7 * S)
-    }
-    if (g.weapons.reloading > 0 && gun) live.fillStyle(0xffffff, 0.8).fillRect(x - 40 * S, y + 28 * S, 80 * S * (1 - g.weapons.reloading / gun.reload), 3 * S)
-  }
-
   set(text, value, color) {
-    if (text.text !== value) text.setText(value)
-    if (color && text.style.color !== color) text.setColor(color)
+    if (text.text !== value) {
+      text.setText(value)
+      this.stale = true
+    }
+    if (!color || text.style.color === color) return
+    text.setColor(color)
+    this.stale = true
   }
 
-  update(_, ms) {
-    const { g } = this
-    if (g.mode !== 'play') return
+  // called before every hud frame, tells whether anything has to be drawn again
+  poll(ms) {
+    const { g, gauges } = this
     const dt = ms / 1000
+    gauges.update(dt)
     const gasBar = g.player.masked
     if (this.lastGas !== gasBar || this.lastHeld !== g.inventory.held) {
       this.lastGas = gasBar
@@ -284,9 +167,8 @@ export class HudScene extends Scene {
     if (this.barsDirty) this.drawBars()
     if (this.slotsDirty) this.drawSlots()
     this.barsDirty = this.slotsDirty = false
-    this.updateMap()
-    this.crosshair(dt)
-    this.pain.setAlpha(Math.max(g.player.pain ?? 0, g.state.get('health') < 25 ? 0.35 + Math.sin(g.time * 5) * 0.12 : 0))
+    const { position: p } = g.player.body
+    gauges.clock.set([[g.daylight.clock, 30, 22, C.text], [g.world.name(p.x, p.z).toUpperCase(), 13, 50, C.text]])
 
     const { cycle, weapons, inventory } = g
     const clock = `${String(Math.floor(Math.max(0, cycle.left) / 60)).padStart(2, '0')}:${String(Math.floor(Math.max(0, cycle.left) % 60)).padStart(2, '0')}`
@@ -296,16 +178,14 @@ export class HudScene extends Scene {
       settle: [clock, 'patroli mendekati markas', C.bad],
       wave: [`GELOMBANG ${cycle.wave}`, `${g.robots.raiders + cycle.queue.length} robot tersisa`, C.bad],
     }[cycle.phase]
-    this.set(this.timer, status[0], status[2])
-    this.set(this.phase, g.player.safe ? `${status[1]}  |  zona aman` : status[1])
+    gauges.timer.set([[status[0], 21, 18, status[2]], [g.player.safe ? `${status[1]}  |  zona aman` : status[1], 13, 41, C.text]])
     this.set(this.goal, g.objectives.text)
-    this.set(this.hour, g.daylight.clock)
 
     const held = inventory.held
     const { gun } = weapons
-    this.set(this.itemName, held ? ITEMS[held].name : '')
     const mag = weapons.mags[held] ?? 0
-    this.set(this.ammo, gun ? `${mag} / ${inventory.count(gun.ammo)}` : held && ITEMS[held].type === 'bangunan' ? `x${inventory.count(held)}` : '', gun && mag === 0 ? C.bad : C.text)
+    const amount = gun ? `${mag} / ${inventory.count(gun.ammo)}` : held && ITEMS[held].type === 'bangunan' ? `x${inventory.count(held)}` : ''
+    gauges.ammo.set([[amount, 34, 26, gun && mag === 0 ? C.bad : C.text], [held ? ITEMS[held].name : '', 14, 56, C.text]])
     const plan = g.build.plan
     this.set(this.prompt, g.interaction.prompt ?? (plan ? plan.problem ?? 'Klik: pasang   R: putar' : ''), g.interaction.locked || plan?.problem ? C.bad : C.text)
 
@@ -316,5 +196,8 @@ export class HudScene extends Scene {
       this.drawToasts()
       this.toastsDirty = false
     }
+    const { stale } = this
+    this.stale = false
+    return stale
   }
 }

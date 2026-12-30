@@ -4,7 +4,6 @@ import { shared } from '../procedural/materials.js'
 // sixteen real minutes per day, the game opens in the late afternoon
 const DAY = 960
 const START = 16.2
-const STEP = 0.022
 const TILT = 0.42
 
 // hour, sun or moon light, sky light, ground light, zenith, horizon, glow around the sun, lamps, lit windows, exposure
@@ -32,6 +31,7 @@ export class Daylight {
   constructor() {
     this.dir = shared.uSunDir.value
     this.lamps = 0
+    this.step = 0.022
   }
 
   hourAt(time) {
@@ -40,7 +40,7 @@ export class Daylight {
 
   update(time) {
     // the sun moves in small steps so the shadow map can rest in between
-    const hour = Math.floor(this.hourAt(time) / STEP) * STEP
+    const hour = Math.floor(this.hourAt(time) / this.step) * this.step
     this.hour = hour
     let i = 1
     while (KEYS[i][0] < hour) i++

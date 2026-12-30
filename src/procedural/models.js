@@ -16,14 +16,12 @@ const rubber = style(TEX.RUBBER, [0.35, 0.35, 0.37], 0, 0.2, 0.5)
 const alongX = { rz: -Math.PI / 2 }
 const alongZ = { rx: Math.PI / 2 }
 
-const model = (fn) => {
-  const b = new GeoBuilder()
+const model = (fn) => (simple) => {
+  const b = new GeoBuilder(simple)
   fn(b)
-  return () => {
-    const g = toGeometry(b.pack())
-    g.computeBoundingSphere()
-    return g
-  }
+  const g = toGeometry(b.pack())
+  g.computeBoundingSphere()
+  return g
 }
 
 export const lootModels = {

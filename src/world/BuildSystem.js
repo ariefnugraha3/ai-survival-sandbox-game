@@ -42,7 +42,7 @@ export class BuildSystem {
     this.pieces = new Map()
     this.pools = {}
     const caps = { floor: 260, wall: 320, window: 120, doorframe: 60, doorleaf: 60, fence: 200, stairs: 40 }
-    for (const [name, make] of Object.entries(buildingModels)) this.pools[name] = new InstancePool(g.scene, make(), g.world.propMaterial, caps[name] ?? 40)
+    for (const [name, make] of Object.entries(buildingModels)) this.pools[name] = new InstancePool(g.scene, make(g.quality.simple), g.world.propMaterial, caps[name] ?? 40)
     this.ghostMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.38, depthWrite: false })
     this.ghosts = {}
     for (const type of Object.keys(PARTS)) {
@@ -221,6 +221,7 @@ export class BuildSystem {
     const mesh = this.ghosts[type]
     mesh.position.set(p.x, p.y, p.z)
     mesh.rotation.y = p.yaw
+    mesh.updateMatrixWorld()
     this.ghostMaterial.color.set(p.problem ? 0xff3a2a : 0x4affa0)
     return (this.plan = p)
   }

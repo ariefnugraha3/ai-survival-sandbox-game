@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { DISTRICTS } from '../data/districts.js'
+import { LODS } from '../procedural/GeoBuilder.js'
 import { MAX_LAMPS, createFarMaterial, createGlowMaterial, createSolidMaterial, shared, toGeometry, toGlowGeometry } from '../procedural/materials.js'
 import { rayBox } from './collision.js'
 import { CELL, CHUNK, CHUNK_M, CURB, LEVEL_H, SIZE, WORLD, cellMid, onRoad, toCell, toChunk } from './grid.js'
@@ -8,25 +9,38 @@ import { createRegion } from './region.js'
 
 export const FLY_HEIGHT = 4
 const BLOCK_FLY = 3.4
+// chunks around the player whose layout is worked out in advance
+const AHEAD = 5
 
 export const EDGE_WEST = 0
 export const EDGE_NORTH = 1
 const edgeKey = (gx, gz, side) => (gz * SIZE + gx) * 2 + side
+// three.js draws the first visible stretch of the far city, the others follow with the same state
+const drawRuns = (mesh) => {
+  const { geometry, runs } = mesh
+  mesh.onBeforeRender = () => geometry.setDrawRange(runs[0], runs[1])
+  mesh.onAfterRender = (renderer) => {
+    const gl = renderer.getContext()
+    const { array } = geometry.index
+    const type = array.BYTES_PER_ELEMENT === 4 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT
+    for (let i = 2; i < runs.length; i += 2) {
+      gl.drawElements(gl.TRIANGLES, runs[i + 1], type, runs[i] * array.BYTES_PER_ELEMENT)
+      renderer.info.update(runs[i + 1], gl.TRIANGLES, 1)
+    }
+  }
+}
 
 export class World {
   constructor(scene, quality) {
     this.scene = scene
-    this.radius = quality.radius
+    this.quality = quality
     this.material = createSolidMaterial()
     // instanced meshes get their own copy, sharing one makes three.js re-check the program on every draw
     this.propMaterial = createSolidMaterial()
     this.glow = createGlowMaterial()
-    this.farMaterials = [createFarMaterial(), createGlowMaterial(true)]
+    this.farMaterials = [createFarMaterial(), createGlowMaterial()]
     this.farGroup = []
-    this.loaded = new THREE.DataTexture(new Uint8Array(WORLD * WORLD), WORLD, WORLD, THREE.RedFormat)
-    this.loaded.unpackAlignment = 1
-    shared.uLoaded.value = this.loaded
-    this.lampCount = quality.lamps
+    this.stripes = []
     this.shine = []
     this.shadow = null
     this.chunks = new Map()
@@ -44,6 +58,31 @@ export class World {
     this.found = []
     this.worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' })
     this.worker.onmessage = ({ data }) => (data.far ? this.installFar(data) : this.ready.push(data))
+    this.rest()
+  }
+
+  // lays out the neighbourhood while the browser idles, before a robot or the player gets there
+  rest() {
+    const idle = window.requestIdleCallback ?? ((fn) => setTimeout(() => fn({ timeRemaining: () => 5 }), 200))
+    idle((left) => {
+      while (this.center !== null && left.timeRemaining() > 4 && this.explore());
+      setTimeout(() => this.rest(), 60)
+    })
+  }
+
+  explore() {
+    const [cx, cz] = [this.center % WORLD, (this.center / WORLD) | 0]
+    for (let r = 0; r <= AHEAD; r++) {
+      for (let j = -r; j <= r; j++) {
+        for (let i = -r; i <= r; i += Math.abs(j) === r ? 1 : 2 * r) {
+          const [x, z] = [cx + i, cz + j]
+          if (x < 0 || z < 0 || x >= WORLD || z >= WORLD || this.layouts[z * WORLD + x]) continue
+          this.layout(x, z)
+          return true
+        }
+      }
+    }
+    return false
   }
 
   // buildings survive a shift, everything generated does not
@@ -153,7 +192,7 @@ export class World {
 
   // street lamps close enough to mirror in wet asphalt
   shineLamps(eye) {
-    if (!this.lampCount) return
+    if (!this.quality.lamps) return
     if (!this.shineAt || Math.hypot(eye.x - this.shineAt.x, eye.z - this.shineAt.z) > 3) {
       this.shineAt = { x: eye.x, z: eye.z }
       const [cx, cz] = [toChunk(eye.x), toChunk(eye.z)]
@@ -332,17 +371,18 @@ export class World {
     if (this.center !== cz * WORLD + cx) {
       this.center = cz * WORLD + cx
       const want = []
-      for (let j = -this.radius; j <= this.radius; j++) for (let i = -this.radius; i <= this.radius; i++) if (this.layout(cx + i, cz + j)) want.push([i * i + j * j, cx + i, cz + j])
+      const { radius, simple } = this.quality
+      for (let j = -radius; j <= radius; j++) for (let i = -radius; i <= radius; i++) if (this.layout(cx + i, cz + j)) want.push([i * i + j * j, cx + i, cz + j])
       want.sort((a, b) => a[0] - b[0])
       const { seed, epoch } = this.region
       for (const [, x1, z1] of want) {
         const id = z1 * WORLD + x1
         if (this.pending.has(id) || this.chunks.get(id)?.epoch === epoch) continue
         this.pending.add(id)
-        this.worker.postMessage({ seed, epoch, cx: x1, cz: z1 })
+        this.worker.postMessage({ seed, epoch, cx: x1, cz: z1, simple })
       }
       for (const [id, chunk] of this.chunks) {
-        if (Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) > this.radius + 1) this.drop(id)
+        if (Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) > radius + 1) this.drop(id)
       }
       if (this.wantFar) {
         this.wantFar = false
@@ -368,21 +408,63 @@ export class World {
       const glow = new THREE.Mesh(toGlowGeometry(data.glow), this.glow)
       glow.geometry.boundingSphere = geometry.boundingSphere
       glow.renderOrder = 4
+      // indoor lamps burn all day, everything else waits for the evening
+      glow.always = data.glow.col.some((v, i) => i % 4 === 3 && v >= 20)
       group.push(glow)
     }
     for (const m of group) {
       m.position.set(data.cx * CHUNK_M, 0, data.cz * CHUNK_M)
       m.updateMatrix()
       m.matrixAutoUpdate = false
+      m.updateMatrixWorld()
       this.scene.add(m)
     }
-    this.chunks.set(id, { cx: data.cx, cz: data.cz, epoch: data.epoch, group, twin: this.shadow?.add(mesh) })
-    this.flag(id, 255)
+    const chunk = { cx: data.cx, cz: data.cz, epoch: data.epoch, group, cuts: data.cuts, length: data.cuts[3], twin: this.shadow?.add(mesh) }
+    // both copies share the geometry, each sets its own amount of detail
+    mesh.onBeforeRender = () => geometry.setDrawRange(0, chunk.length)
+    if (chunk.twin) chunk.twin.onBeforeRender = () => geometry.setDrawRange(0, data.cuts[1])
+    this.chunks.set(id, chunk)
   }
 
-  flag(id, value) {
-    this.loaded.image.data[id] = value
-    this.loaded.needsUpdate = true
+  // picks the detail of every chunk and the visible part of the far city
+  look(view) {
+    const { eye, grain } = view
+    for (const c of this.chunks.values()) {
+      const dx = Math.max(c.cx * CHUNK_M - eye.x, eye.x - (c.cx + 1) * CHUNK_M, 0)
+      const dz = Math.max(c.cz * CHUNK_M - eye.z, eye.z - (c.cz + 1) * CHUNK_M, 0)
+      if (c.group[1]) c.group[1].visible = c.group[1].always || shared.uBake.value >= 0.01
+      const least = Math.hypot(dx, dz) * grain
+      c.length = c.cuts[Math.max(0, LODS.findIndex((size) => size <= least))]
+    }
+    const [solid, glow] = this.farGroup
+    if (!solid) return
+    // neighbouring chunks lie next to each other in the index and are drawn in one go
+    const { stripes, tops } = this
+    const { reach } = this.quality
+    stripes.length = 0
+    for (let cz = 0; cz < WORLD; cz++) {
+      let open = null
+      for (let cx = 0; cx < WORLD; cx++) {
+        const id = cz * WORLD + cx
+        const [x, z] = [cx * CHUNK_M, cz * CHUNK_M]
+        const d = Math.hypot(x + CHUNK_M / 2 - eye.x, z + CHUNK_M / 2 - eye.z)
+        if (d > reach || this.chunks.has(id) || !view.seesBox(x - 0.5, -1, z - 0.5, x + CHUNK_M + 0.5, tops[id], z + CHUNK_M + 0.5)) {
+          open = null
+          continue
+        }
+        if (open) open.to = id + 1
+        else stripes.push((open = { from: id, to: id + 1, d }))
+        open.d = Math.min(open.d, d)
+      }
+    }
+    // near ones first, they hide what lies behind
+    stripes.sort((a, b) => a.d - b.d)
+    ;[solid, glow].forEach((m) => {
+      m.runs.length = 0
+      for (const { from, to } of stripes) if (m.starts[to] > m.starts[from]) m.runs.push(m.starts[from], m.starts[to] - m.starts[from])
+      m.visible = m.runs.length > 0
+    })
+    if (shared.uBake.value < 0.01) glow.visible = false
   }
 
   installFar(data) {
@@ -396,9 +478,14 @@ export class World {
       m.frustumCulled = false
       m.matrixAutoUpdate = false
       m.renderOrder = i ? 4 : 1
+      m.visible = false
+      m.starts = data.starts[i]
+      m.runs = []
+      drawRuns(m)
       this.scene.add(m)
       return m
     })
+    this.tops = data.tops
   }
 
   drop(id) {
@@ -409,7 +496,6 @@ export class World {
       m.geometry.dispose()
     }
     if (chunk.twin) this.shadow.remove(chunk.twin)
-    this.flag(id, 0)
     this.chunks.delete(id)
   }
 

@@ -11,17 +11,19 @@ export class LootSystem {
   constructor(g) {
     this.g = g
     this.pools = {}
-    for (const [type, make] of Object.entries(lootModels)) this.pools[type] = new InstancePool(g.scene, make(), g.world.propMaterial, type === 'pile' || type === 'crate' ? 128 : 72)
+    for (const [type, make] of Object.entries(lootModels)) this.pools[type] = new InstancePool(g.scene, make(g.quality.simple), g.world.propMaterial, type === 'pile' || type === 'crate' ? 128 : 72)
     this.active = new Map()
     this.taken = new Set()
     this.bags = []
     this.marked = new Set()
+    this.queue = []
   }
 
   reset(taken = [], bags = []) {
     for (const o of this.active.values()) this.detach(o)
     this.active.clear()
     this.marked.clear()
+    this.queue.length = 0
     this.taken = new Set(taken)
     this.bags = []
     for (const b of bags) this.dropBag(b.x, b.z, b.items)
@@ -36,17 +38,20 @@ export class LootSystem {
       this.detach(o)
       this.active.delete(key)
     }
-    for (let j = cz - reach; j <= cz + reach; j++) {
-      for (let i = cx - reach; i <= cx + reach; i++) {
-        const L = this.g.world.layout(i, j)
-        L?.loot.forEach((l, n) => {
-          const key = (j * WORLD + i) * 64 + n
-          if (this.active.has(key) || this.taken.has(key)) return
-          this.attach({ key, cx: i, cz: j, t: l.t, x: l.x + i * CHUNK_M, z: l.z + j * CHUNK_M, yaw: l.yaw })
-        })
-      }
-    }
+    this.queue.length = 0
+    for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) this.queue.push([i, j, Math.max(Math.abs(i - cx), Math.abs(j - cz))])
+    this.queue.sort((a, b) => a[2] - b[2])
+    while (this.queue[0]?.[2] <= 1) this.unpack(...this.queue.shift())
     this.dirty = true
+  }
+
+  unpack(i, j) {
+    this.g.world.layout(i, j)?.loot.forEach((l, n) => {
+      const key = (j * WORLD + i) * 64 + n
+      if (this.active.has(key) || this.taken.has(key)) return
+      this.attach({ key, cx: i, cz: j, t: l.t, x: l.x + i * CHUNK_M, z: l.z + j * CHUNK_M, yaw: l.yaw })
+      this.dirty = true
+    })
   }
 
   attach(o) {
@@ -142,11 +147,13 @@ export class LootSystem {
   }
 
   update() {
+    // the outer chunks follow one per frame
+    if (this.queue.length) this.unpack(...this.queue.shift())
     if (!this.dirty) return
     this.dirty = false
     for (const pool of Object.values(this.pools)) pool.begin()
     // lighting is baked a few items per frame, the rest shows up on the next ones
-    let budget = 24
+    let budget = 10
     for (const o of this.active.values()) {
       if (!o.light) {
         if (budget-- <= 0) {

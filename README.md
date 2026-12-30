@@ -17,6 +17,8 @@ Satu hari di dalam game berjalan 16 menit, lengkap dengan bayangan matahari, sen
 
 | Preset | Isi |
 | --- | --- |
+| auto | memilih preset dari GPU, lalu menurunkan resolusi atau preset sendiri kalau tidak sampai 60 fps |
+| kentang | tanpa peta bayangan, jarak pandang pendek, resolusi terendah |
 | rendah | tanpa pascaproses, bayangan statis, resolusi render diturunkan |
 | sedang | normal map, bloom, gradasi warna, aspal basah |
 | tinggi | tambahan MSAA, bayangan halus, sorot cahaya matahari, jarak muat lebih jauh |

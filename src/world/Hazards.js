@@ -12,7 +12,7 @@ export class Hazards {
   constructor(g) {
     this.g = g
     this.list = []
-    this.arms = new InstancePool(g.scene, robotModels.arm(), g.world.material, 48)
+    this.arms = new InstancePool(g.scene, robotModels.arm(g.quality.simple), g.world.propMaterial, 48)
   }
 
   sync(cx, cz) {

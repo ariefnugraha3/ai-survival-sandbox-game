@@ -15,7 +15,6 @@ export const shared = {
   uShadow: { value: null },
   uSunMat: { value: new THREE.Matrix4() },
   uTexel: { value: 0.1 },
-  uLoaded: { value: null },
   uTime: { value: 0 },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uSunColor: { value: colour() },
@@ -74,14 +73,24 @@ vec3 skyAt(vec3 d) {
 }`
 
 const config = { defines: {} }
+const made = []
 
+// also reaches materials that exist already, so the preset can change while playing
 export function setupMaterials(quality) {
   config.defines = { POINTS: quality.points, LAMPS: quality.lamps, TAPS: quality.taps }
   if (!quality.post) config.defines.DIRECT = 1
   if (quality.detail) config.defines.DETAIL = 1
+  for (const { m, own } of made) {
+    m.defines = { ...config.defines, ...own }
+    m.needsUpdate = true
+  }
 }
 
-const material = ({ defines, uniforms, ...rest }) => new THREE.ShaderMaterial({ defines: { ...config.defines, ...defines }, uniforms: { ...shared, ...uniforms }, ...rest })
+const material = ({ defines: own, uniforms, ...rest }) => {
+  const m = new THREE.ShaderMaterial({ defines: { ...config.defines, ...own }, uniforms: { ...shared, ...uniforms }, ...rest })
+  made.push({ m, own })
+  return m
+}
 
 const solidVertex = /* glsl */ `
 attribute vec4 aColor;
@@ -92,10 +101,7 @@ varying vec2 vUv;
 varying vec4 vC;
 varying vec4 vL;
 flat varying vec4 vM;
-#ifdef FAR
-attribute vec2 aChunk;
-uniform sampler2D uLoaded;
-#else
+#ifndef FAR
 attribute vec4 aLight;
 uniform vec3 uSelf;
 #endif
@@ -124,9 +130,6 @@ void main() {
   vC = aColor;
   vM = vec4(aMat.x, aMat.y / 16.0, aMat.zw / 255.0);
   gl_Position = projectionMatrix * viewMatrix * w;
-  #ifdef FAR
-    if (texelFetch(uLoaded, ivec2(aChunk), 0).r > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-  #endif
 }`
 
 const solidFragment = /* glsl */ `
@@ -304,10 +307,10 @@ void main() {
 
     #ifndef HELD
     vec3 L = uFlashPos - vW;
-    float d = length(L);
-    L /= d;
-    float cone = dot(-L, uFlashDir);
-    if (cone > 0.8) {
+    if (uFlashColor.r > 0.0 && dot(-L, uFlashDir) > 0.8 * length(L)) {
+      float d = length(L);
+      L /= d;
+      float cone = dot(-L, uFlashDir);
       float beam = smoothstep(0.8, 0.95, cone) * 0.45 + smoothstep(0.93, 0.995, cone) * 0.75;
       beam *= (1.0 - smoothstep(26.0, 48.0, d)) / (1.0 + d * d * 0.009);
       light += uFlashColor * beam * max(dot(N, L), 0.0);
@@ -339,7 +342,7 @@ export function createSolidMaterial(self = null) {
   return material({ defines: self ? { HELD: 1 } : {}, uniforms: { uSelf: { value: self ?? vec() } }, vertexShader: solidVertex, fragmentShader: solidFragment })
 }
 
-// the rest of the city as plain boxes in one draw call, chunks that are loaded hide themselves
+// the rest of the city as plain boxes
 export const createFarMaterial = () => material({ defines: { FAR: 1 }, vertexShader: solidVertex, fragmentShader: solidFragment })
 
 export function createCasterMaterial() {
@@ -362,18 +365,13 @@ export function createCasterMaterial() {
 
 const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }
 
-export function createGlowMaterial(far = false) {
+export function createGlowMaterial() {
   return material({
     ...additive,
-    defines: far ? { FAR: 1 } : {},
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
     attribute vec2 aOff;
     attribute vec4 aGlow;
-    #ifdef FAR
-    attribute vec2 aChunk;
-    uniform sampler2D uLoaded;
-    #endif
     uniform float uTime, uFogD, uBake;
     varying vec2 vUv;
     varying vec3 vC;
@@ -404,9 +402,6 @@ export function createGlowMaterial(far = false) {
       float f = dist * uFogD * 0.7;
       vC = aGlow.rgb * flick * exp(-f * f);
       gl_Position = flick < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
-      #ifdef FAR
-        if (texelFetch(uLoaded, ivec2(aChunk), 0).r > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-      #endif
     }`,
     fragmentShader: /* glsl */ `
     varying vec2 vUv;
@@ -580,7 +575,7 @@ export function createShadowMaterial() {
   })
 }
 
-const LAYOUT = [['pos', 'position', 3, false], ['nor', 'normal', 4, true], ['uv', 'uv', 2, false], ['col', 'aColor', 4, true], ['mat', 'aMat', 4, false], ['light', 'aLight', 4, true], ['chunk', 'aChunk', 2, false]]
+const LAYOUT = [['pos', 'position', 3, false], ['nor', 'normal', 4, true], ['uv', 'uv', 2, false], ['col', 'aColor', 4, true], ['mat', 'aMat', 4, false], ['light', 'aLight', 4, true]]
 
 export function toGeometry(packed) {
   const g = new THREE.BufferGeometry()
@@ -595,7 +590,6 @@ export function toGlowGeometry(packed) {
   g.setAttribute('aOff', new THREE.BufferAttribute(packed.off, 2))
   g.setAttribute('uv', new THREE.BufferAttribute(packed.uv, 2))
   g.setAttribute('aGlow', new THREE.BufferAttribute(packed.col, 4))
-  if (packed.chunk) g.setAttribute('aChunk', new THREE.BufferAttribute(packed.chunk, 2))
   g.setIndex(new THREE.BufferAttribute(packed.idx, 1))
   return g
 }

@@ -116,6 +116,11 @@ export class Post {
     this.final.uniforms.uStep.value.set(1 / w, 1 / h)
   }
 
+  dispose() {
+    for (const t of [this.main, ...this.down, ...this.up]) t.dispose()
+    this.main.depthTexture.dispose()
+  }
+
   draw(material, target) {
     this.quad.material = material
     this.renderer.setRenderTarget(target)

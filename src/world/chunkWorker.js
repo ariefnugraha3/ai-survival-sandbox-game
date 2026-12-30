@@ -18,7 +18,7 @@ self.onmessage = ({ data }) => {
     region = createRegion(data.seed, data.epoch)
     cache = new Map()
   }
-  const mesh = data.far ? buildFar(getLayout) : buildChunk(getLayout, data.cx, data.cz)
+  const mesh = data.far ? buildFar(getLayout) : buildChunk(getLayout, data.cx, data.cz, data.simple)
   const buffers = [...Object.values(mesh.solid), ...Object.values(mesh.glow)].filter(Boolean).map((a) => a.buffer)
   self.postMessage({ ...data, ...mesh }, buffers)
 }

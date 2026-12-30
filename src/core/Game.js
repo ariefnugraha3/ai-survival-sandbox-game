@@ -6,8 +6,10 @@ import { RobotManager } from '../entities/RobotManager.js'
 import { WeaponSystem } from '../entities/WeaponSystem.js'
 import { AudioEngine } from '../procedural/AudioEngine.js'
 import { Effects } from '../procedural/Effects.js'
+import { pools } from '../procedural/InstancePool.js'
 import { Post } from '../procedural/Post.js'
 import { SunShadow } from '../procedural/SunShadow.js'
+import { View } from '../procedural/View.js'
 import { createSkyMaterial, setupMaterials, shared } from '../procedural/materials.js'
 import { createNoiseTexture, createSkylineTexture, createTextures } from '../procedural/textures.js'
 import { BuildSystem } from '../world/BuildSystem.js'
@@ -23,7 +25,7 @@ import { Input } from './Input.js'
 import { Interaction } from './Interaction.js'
 import { InventoryManager } from './InventoryManager.js'
 import { Objectives } from './Objectives.js'
-import { DynamicResolution, resolveQuality } from './Quality.js'
+import { Governor, isAuto, presetOf, resolveQuality, tierBelow } from './Quality.js'
 import { SaveLoad, Settings } from './SaveLoad.js'
 
 const MAX_STEP = 0.05
@@ -36,9 +38,13 @@ export class Game {
   constructor(canvas) {
     this.bus = EventBus
     this.quality = resolveQuality()
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality.antialias, powerPreference: 'high-performance', stencil: false })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false })
     this.renderer.toneMapping = THREE.NoToneMapping
+    // asking for the link status makes the browser wait for the gpu
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV
     this.scene = new THREE.Scene()
+    this.scene.matrixWorldAutoUpdate = false
+    this.view = new View()
     this.camera = new THREE.PerspectiveCamera(74, 1, 0.05, 900)
     this.scene.add(this.camera)
 
@@ -58,6 +64,7 @@ export class Game {
     this.post = this.quality.post ? new Post(this.renderer, this.quality) : null
 
     this.time = 0
+    this.ticks = 0
     this.mode = 'menu'
     this.stats = { kills: 0 }
     this.haze = new THREE.Color(1, 1, 1)
@@ -85,7 +92,7 @@ export class Game {
     this.cycle = new CityShift(this)
     this.interaction = new Interaction(this)
     this.objectives = new Objectives(this)
-    this.resolution = new DynamicResolution(this.renderer, this.quality, () => this.resize())
+    this.governor = new Governor(this.renderer, { onScale: () => this.fit(), onTier: () => this.stepDown() })
     this.world.onLayout = (cx, cz) => {
       this.loot.sync(cx, cz)
       this.hazards.sync(cx, cz)
@@ -98,7 +105,53 @@ export class Game {
     document.addEventListener('visibilitychange', () => document.hidden && this.save())
 
     this.begin(SaveLoad.load(), true)
-    this.resize()
+    this.tune(this.quality)
+    this.warm()
+  }
+
+  // switches the preset, textures and models already made keep their detail until the next start
+  tune(quality) {
+    const old = this.quality
+    this.quality = this.world.quality = quality
+    setupMaterials(quality)
+    if (!quality.post) this.post?.dispose()
+    this.post = quality.post ? this.post ?? new Post(this.renderer, quality) : null
+    this.shadow.tune(quality)
+    this.daylight.step = quality.sunStep
+    this.fx.dust.visible = quality.dust > 0
+    document.querySelector('#vignette').hidden = !quality.post
+    if (old.radius !== quality.radius) this.world.center = null
+    this.governor.reset(quality)
+    this.fit()
+  }
+
+  stepDown() {
+    const name = isAuto() ? tierBelow(this.quality.name) : null
+    if (!name) return
+    Settings.set('learned', name)
+    this.tune(presetOf(name))
+    this.toast(`Grafis diturunkan ke ${name} supaya tetap lancar`)
+  }
+
+  // draws everything once behind the loading text, so no shader is built in the middle of a fight
+  warm() {
+    const hidden = []
+    this.scene.traverse((o) => {
+      if (!o.visible || o.count === 0) hidden.push([o, o.visible, o.count])
+      o.visible = true
+      if (o.count === 0) o.count = 1
+    })
+    this.camera.updateMatrixWorld()
+    this.draw()
+    for (const [o, visible, count] of hidden) {
+      o.visible = visible
+      if (count === 0) o.count = 0
+    }
+  }
+
+  draw() {
+    if (this.post) this.post.render(this.scene, this.camera)
+    else this.renderer.render(this.scene, this.camera)
   }
 
   toast(text, tone = 'info') {
@@ -242,6 +295,11 @@ export class Game {
   }
 
   resize() {
+    this.governor.limits(this.quality)
+    this.fit()
+  }
+
+  fit() {
     const w = innerWidth
     const h = innerHeight
     this.renderer.setSize(w, h, false)
@@ -340,6 +398,7 @@ export class Game {
   }
 
   frame(ms) {
+    const now = performance.now()
     const raw = ms - (this.last ?? ms)
     this.last = ms
     const dt = Math.min(raw / 1000, MAX_STEP)
@@ -348,16 +407,20 @@ export class Game {
     this.weapons.holder.visible = this.mode !== 'menu' && this.mode !== 'dead'
     this.input.endFrame()
     const eye = this.atmosphere(dt)
+    this.camera.updateMatrixWorld()
     this.world.update(eye.x, eye.z)
     this.loot.update()
     if (this.mode !== 'pause') this.fx.update(dt, eye, this.build.lights([]))
     const gen = this.build.powered ? this.build.generator : null
-    this.audio.listen(eye, this.player.dir, this.mode === 'pause' || this.mode === 'menu' ? null : gen, this.mode === 'play' ? this.robots.nearest(4) : [])
+    if (this.ticks++ % 3 === 0) this.audio.listen(eye, this.player.dir, this.mode === 'pause' || this.mode === 'menu' ? null : gen, this.mode === 'play' ? this.robots.nearest(4) : [])
+    this.governor.begin()
+    this.view.set(this.camera, this.renderer.domElement.height, this.quality.blur)
+    this.world.look(this.view)
+    for (const pool of pools) pool.cull(this.view, this.quality.props)
     this.shadow.update(eye, shared.uSunDir.value, shared.uSunColor.value.r + shared.uSunColor.value.b)
-    if (this.post) {
-      this.spotSun(eye)
-      this.post.render(this.scene, this.camera)
-    } else this.renderer.render(this.scene, this.camera)
-    if (this.mode === 'play') this.resolution.sample(raw)
+    if (this.post) this.spotSun(eye)
+    this.draw()
+    this.governor.end()
+    if (this.mode === 'play') this.governor.sample(raw, performance.now() - now)
   }
 }

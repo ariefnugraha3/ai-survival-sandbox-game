@@ -25,10 +25,16 @@ const FACES = [
   { u: [-1, 0, 0], v: [0, 1, 0], o: (b) => [b[3], b[1], b[2]], s: (b) => [b[3] - b[0], b[4] - b[1]] },
 ]
 const DOWN = 3
+// shapes sorted by how thick they are, distant chunks stop drawing after one of these cuts
+export const LODS = [0.4, 0.2, 0.1, 0]
 export const SIDE = { EAST: 0, WEST: 1, TOP: 2, SOUTH: 4, NORTH: 5 }
 
 export class GeoBuilder {
-  constructor() {
+  // simple: fewer sides on round things and no chamfers
+  constructor(simple = false) {
+    this.simple = simple
+    this.marks = []
+    this.whole = false
     this.pos = []
     this.nor = []
     this.uv = []
@@ -47,6 +53,11 @@ export class GeoBuilder {
     this.uv.push(u, v)
     this.col.push(s.c[0], s.c[1], s.c[2], 1)
     this.mat.push(s.l, Math.min(255, s.e * 16), s.g * 255, s.m * 255)
+  }
+
+  // everything indexed since the last mark is one shape
+  mark(size) {
+    if (!this.whole) this.marks.push(this.idx.length, size)
   }
 
   face(o, u, v, lu, lv, s, seg = Infinity) {
@@ -72,6 +83,7 @@ export class GeoBuilder {
         this.idx.push(a, a + 1, d + 1, a, d + 1, d)
       }
     }
+    this.mark(Math.min(lu, lv))
   }
 
   box(x0, y0, z0, x1, y1, z1, s, seg, bottom = y0 > 0.01) {
@@ -123,12 +135,13 @@ export class GeoBuilder {
       this.vert(p[0], p[1], p[2], m[0], m[1], m[2], (h + s.ou) / s.k, ((flat ? p[2] : p[1]) + s.ov) / s.kv, s)
     })
     for (let i = 2; i < points.length; i++) flip ? this.idx.push(base, base + i, base + i - 1) : this.idx.push(base, base + i - 1, base + i)
+    this.mark([0, 1, 2].map((c) => Math.max(...points.map((p) => p[c])) - Math.min(...points.map((p) => p[c]))).sort((a, b) => b - a)[1])
   }
 
   // centred box with chamfered edges, the small bevels are what catches the light
   cube(x, y, z, w, h, d, s, r = Math.min(0.035, Math.min(w, h, d) * 0.22)) {
     const half = [w / 2, h / 2, d / 2]
-    if (r < 0.0012) return this.box(x - half[0], y - half[1], z - half[2], x + half[0], y + half[1], z + half[2], s, Infinity, true)
+    if (r < 0.0012 || this.simple) return this.box(x - half[0], y - half[1], z - half[2], x + half[0], y + half[1], z + half[2], s, Infinity, true)
     // corner of the face lying on one axis
     const P = (sign, axis) => [x, y, z].map((o, i) => o + sign[i] * (half[i] - (i === axis ? 0 : r)))
     const unit = (axis, e) => [0, 1, 2].map((i) => (i === axis ? e : 0))
@@ -154,7 +167,8 @@ export class GeoBuilder {
   }
 
   // upright cylinder or cone from y0 to y1
-  cyl(x, y0, z, r0, y1, s, { r1 = r0, sides = 10, caps = true, rows = 1 } = {}) {
+  cyl(x, y0, z, r0, y1, s, { r1 = r0, sides: round = 10, caps = true, rows = 1 } = {}) {
+    const sides = this.simple ? Math.max(3, Math.round(round * 0.65)) : round
     const base = this.count
     const slope = (r0 - r1) / (y1 - y0)
     const inv = 1 / Math.hypot(1, slope)
@@ -177,7 +191,8 @@ export class GeoBuilder {
         this.idx.push(a, d + 1, a + 1, a, d, d + 1)
       }
     }
-    if (!caps) return
+    const wide = Math.max(r0, r1) * 2
+    if (!caps) return this.mark(Math.min(wide, y1 - y0))
     for (const [y, r, up] of [[y1, r1, 1], [y0, r0, -1]]) {
       if (r < 0.01 || (up < 0 && y0 <= 0.01)) continue
       const c = this.count
@@ -190,6 +205,7 @@ export class GeoBuilder {
       }
       for (let i = 1; i <= sides; i++) up > 0 ? this.idx.push(c, c + i + 1, c + i) : this.idx.push(c, c + i, c + i + 1)
     }
+    this.mark(wide)
   }
 
   // straight round bar between two points
@@ -202,6 +218,7 @@ export class GeoBuilder {
 
   // skin over cross sections, styleOf(section, strip) picks the material and may return null to skip
   loft(sections, styleOf, sharp = 0.72) {
+    this.whole = true
     const quads = []
     for (let i = 0; i + 1 < sections.length; i++) {
       for (let k = 0; k + 1 < sections[i].length; k++) {
@@ -231,6 +248,8 @@ export class GeoBuilder {
       })
       this.poly(q.p, q.s, q.n, normals)
     }
+    this.whole = false
+    this.mark(1)
   }
 
   // runs fn, then rotates (z, x, y order) and moves everything it emitted
@@ -254,6 +273,21 @@ export class GeoBuilder {
       turn(this.pos, i * 3, s, x, y, z)
       turn(this.nor, i * 3, 1, 0, 0, 0)
     }
+  }
+
+  // index with the big shapes first, cuts holds its length at every step of detail
+  sorted() {
+    const { idx, marks } = this
+    const out = []
+    const cuts = LODS.map((least, k) => {
+      for (let i = 0, from = 0; i < marks.length; from = marks[i], i += 2) {
+        if (marks[i + 1] < least || (k && marks[i + 1] >= LODS[k - 1])) continue
+        for (let j = from; j < marks[i]; j++) out.push(idx[j])
+      }
+      return out.length
+    })
+    this.idx = out
+    return cuts
   }
 
   pack(light) {

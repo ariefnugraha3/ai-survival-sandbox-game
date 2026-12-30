@@ -71,6 +71,7 @@ export class MenuScene extends Scene {
     const rows = [
       [`Kualitas grafis: ${v.quality}${v.quality === 'auto' ? ` (${this.g.quality.name})` : ''}`, () => {
         Settings.set('quality', cycleOf(QUALITY_NAMES, v.quality))
+        Settings.set('learned', null)
         this.reload = true
       }],
       [`Volume: ${Math.round(v.volume * 100)}%`, () => {
